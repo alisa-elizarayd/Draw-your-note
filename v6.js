@@ -19,11 +19,7 @@ document.querySelectorAll('[data-grid]').forEach(b=>b.addEventListener('click',(
 el('backgroundHSBV6').addEventListener('click',()=>{
  panel.hidden=true;
  // Reuse the established v5 HSB picker without modifying its implementation.
- const trigger=document.querySelector('[data-hsb-mode="background"],[data-hsb="background"],#backgroundHSB,#hsbBackground');
- if(trigger){trigger.click();return}
- const existing=[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('HSB')&&b.closest('#backgroundPanelV6')===null);
- if(existing){existing.click();return}
- app.notify('HSB доступен через кнопку палитры');
+ const trigger=el('boardHSB');if(trigger)trigger.click();else app.notify('HSB палитра пока недоступна');
 });
 window.DrawNotesV6={refreshBackground:refresh};
 refresh();
