@@ -30,11 +30,12 @@
 @media(max-width:720px){.topbar{top:calc(8px + env(safe-area-inset-top));left:10px;right:10px}.brand{height:49px;padding:6px 11px 6px 6px}.brand-mark{width:33px;height:33px}.brand strong{font-size:13px}.brand small{font-size:9px}.top-actions{padding:4px;gap:1px}.icon-btn{width:34px;height:37px}.icon-btn svg{width:17px;height:17px}.rail{left:50%;top:auto;bottom:calc(13px + env(safe-area-inset-bottom));transform:translateX(-50%);flex-direction:row;padding:5px;gap:2px;border-radius:17px}.tool{width:44px;height:43px}.tool svg{width:20px;height:20px}.rail-line{height:26px;width:1px;margin:8px 2px}.tool .tool-tip{display:none!important}.inkbar{left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom));height:45px;gap:6px;padding:5px 9px}.inkbar .bar-label{display:none}.swatch{width:21px;height:21px}.size-range{width:62px}.add-button{bottom:calc(132px + env(safe-area-inset-bottom));right:12px;height:45px;padding:0 14px;border-radius:13px;font-size:12px}.bottomleft{bottom:calc(132px + env(safe-area-inset-bottom));left:9px;gap:5px}.status{padding:8px;font-size:10px}.zoom-box{padding:4px}.zoom-box output{min-width:34px}.note-panel{top:calc(66px + env(safe-area-inset-top));right:9px;width:min(245px,65vw);padding:12px;gap:9px}.panel-foot{display:none}.tip{display:none}.hint{top:41%}}
 @media(max-width:390px){.brand small{display:none}.brand{gap:5px}.top-actions{gap:0}.icon-btn{width:31px}.status .save-word{display:none}.inkbar{gap:5px}.size-range{width:52px}.note-panel{width:215px}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
+#backgroundPanelV6{position:fixed;z-index:19;right:18px;top:132px;width:min(350px,calc(100vw - 36px));background:white;border:1px solid #d9e5e2;border-radius:20px;padding:16px;box-shadow:0 14px 45px #1e42402a;color:#263641}#backgroundPanelV6[hidden]{display:none}#backgroundPanelV6 strong{font-size:16px}#closeBackgroundV6{float:right;background:transparent;font-size:24px}.background-presets-v6,.background-grid-v6{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.background-grid-v6{grid-template-columns:repeat(2,1fr)}.background-presets-v6 button,.background-grid-v6 button,#backgroundHSBV6{border:1px solid #d6e3e1;border-radius:12px;padding:12px 6px;background:#f5faf9;color:#254c4a;font-size:12px;min-height:43px}#backgroundHSBV6{width:100%}.background-presets-v6 button[aria-pressed=true],.background-grid-v6 button[aria-pressed=true]{outline:2px solid #23796f}
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="board" aria-label="Бесконечная доска для рукописных заметок"></canvas></div>
-<div id="hint" class="hint"><strong>Твоя доска, твои идеи ✦</strong>Добавь стикер и пиши Apple Pencil. На свободном месте тоже можно рисовать.</div>
+<div id="backgroundPanelV6" class="background-panel-v6" hidden><strong>Фон доски</strong><button id="closeBackgroundV6" aria-label="Закрыть">×</button><div id="backgroundPresetsV6" class="background-presets-v6"><button data-bg="#f8fafb">Белый</button><button data-bg="#fff9eb">Кремовый</button><button data-bg="#eaf5f0">Мятный</button><button data-bg="#e9f0fc">Голубой</button><button data-bg="#f3eafa">Лавандовый</button><button data-bg="#26343d">Тёмный</button></div><div class="background-grid-v6"><button data-grid="dots">Точки</button><button data-grid="lines">Линии</button><button data-grid="squares">Клетка</button><button data-grid="none">Чистый</button></div><button id="backgroundHSBV6">◉ Собственный цвет HSB</button></div><div id="hint" class="hint"><strong>Твоя доска, твои идеи ✦</strong>Добавь стикер и пиши Apple Pencil. На свободном месте тоже можно рисовать.</div>
 <header class="topbar">
   <div class="brand"><div class="brand-mark">✦</div><div class="brand-text"><strong>Draw your notes</strong><small>твоя творческая доска · offline</small></div></div>
   <div class="top-actions">
@@ -46,7 +47,7 @@
       <div id="menu" class="menu" hidden>
         <button id="exportJson">↧ &nbsp;Скачать резервную копию</button>
         <button id="importJson">↥ &nbsp;Восстановить из копии</button>
-        <button id="exportPng">▧ &nbsp;Сохранить доску как PNG</button>
+        <button id="exportPng">▧ &nbsp;Сохранить доску как PNG</button><button id="backgroundOptions">◫ &nbsp;Фон доски: цвет и разметка</button>
         <button class="danger" id="clearAll">✕ &nbsp;Очистить всю доску</button>
       </div>
     </div>
@@ -102,17 +103,17 @@ const PALETTE={
   rose:{fill:'#ffe6e8',top:'#ffdce0',edge:'#f3d0d6'}
 };
 const HEAD=43, MIN_ZOOM=.005, MAX_ZOOM=5, DB_NAME='sticky-space-offline-v2', DB_KEY='main';
-let model={version:5,notes:[],strokes:[],nextId:1,background:'#f8fafb',view:{x:0,y:0,zoom:1}};
+let model={version:5,notes:[],strokes:[],nextId:1,background:'#f8fafb',gridStyle:'dots',view:{x:0,y:0,zoom:1}};
 let selectedId=null,tool='pen',ink='#2d414a',brushSize=4,gesture=null;
 let db=null,storageType='none',savingTimer=null,toastTimer=null,renderPending=false;
-let undo=[],redo=[],started=false,viewport={w:1,h:1,dpr:1},pointerTouches=new Map(),pinch=null,spaceHeld=false;
+let lastPencilInput=-Infinity;let undo=[],redo=[],started=false,viewport={w:1,h:1,dpr:1},pointerTouches=new Map(),pinch=null,spaceHeld=false;
 const clone = a => JSON.parse(JSON.stringify(a));
 // Copy-on-write undo snapshots: previous strokes and their points are immutable
 // once a gesture ends. Cloning 1000s of points at EVERY Pencil contact caused a
 // noticeable pause between letters on iPad, even before the first ink sample.
-const snap=()=>({notes:model.notes.map(n=>({...n,strokes:n.strokes.slice()})),strokes:model.strokes.slice(),nextId:model.nextId,background:model.background});
+const snap=()=>({notes:model.notes.map(n=>({...n,strokes:n.strokes.slice()})),strokes:model.strokes.slice(),nextId:model.nextId,background:model.background,gridStyle:model.gridStyle||'dots'});
 function unchanged(before){
-  if(before.background!==model.background||before.nextId!==model.nextId||before.notes.length!==model.notes.length||before.strokes.length!==model.strokes.length)return false;
+  if(before.background!==model.background||before.gridStyle!==(model.gridStyle||'dots')||before.nextId!==model.nextId||before.notes.length!==model.notes.length||before.strokes.length!==model.strokes.length)return false;
   for(let i=0;i<model.strokes.length;i++)if(before.strokes[i]!==model.strokes[i])return false;
   for(let i=0;i<model.notes.length;i++){
     const a=before.notes[i],b=model.notes[i];
@@ -151,11 +152,11 @@ function writeDB(data){return new Promise(resolve=>{
  try{const t=db.transaction('boards','readwrite');t.objectStore('boards').put(data,DB_KEY);t.oncomplete=()=>resolve(true);t.onerror=()=>resolve(false);t.onabort=()=>resolve(false)}catch(e){resolve(false)}
 })}
 function writeLocal(data){try{localStorage.setItem(DB_NAME,JSON.stringify(data));return true}catch(e){return false}}
-function scheduleSave(){if(!started)return;setStatus('Сохранение…');clearTimeout(savingTimer);savingTimer=setTimeout(saveNow,650)}
+function scheduleSave(){if(!started)return;setStatus('Сохранение…');clearTimeout(savingTimer);savingTimer=setTimeout(saveNow,1600)}
 async function saveNow(){clearTimeout(savingTimer);if(!started)return;
  // Never deep-clone the board during a live Pencil stroke. A pending autosave
  // on a slower iPad used to stall the renderer in the middle of handwriting.
- if(gesture?.type==='draw'||gesture?.type==='erase'){scheduleSave();return}
+ if(gesture?.type==='draw'||gesture?.type==='erase'||performance.now()-lastPencilInput<1100){scheduleSave();return}
  const data=clone(model);let okay=false;
  if(db){okay=await writeDB(data);if(okay)storageType='indexedDB'}
  if(!okay){okay=writeLocal(data);if(okay)storageType='localStorage'}
@@ -164,9 +165,9 @@ async function saveNow(){clearTimeout(savingTimer);if(!started)return;
 function saneDoc(raw){
  if(!raw||typeof raw!=='object'||!Array.isArray(raw.notes)||!Array.isArray(raw.strokes))return null;
  const safeStroke=s=>({opacity:s.tool==='marker'?max(Number(s.opacity)||.22,.08,.55):1,id:Number.isFinite(s.id)?s.id:0,tool:s.tool==='marker'?'marker':'pen',color:typeof s.color==='string'?s.color:'#2d414a',width:max(Number(s.width)||4,1,40),points:(Array.isArray(s.points)?s.points:[]).filter(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])).slice(0,35000).map(p=>[p[0],p[1],max(Number(p[2])||.5,.05,1)])});
- const notes=raw.notes.slice(0,1200).filter(n=>Number.isFinite(n.x)&&Number.isFinite(n.y)).map(n=>({id:Number(n.id)||0,x:n.x,y:n.y,w:max(Number(n.w)||320,190,900),h:max(Number(n.h)||280,170,900),color:PALETTE[n.color]?n.color:(/^#[0-9a-f]{6}$/i.test(n.color)?n.color:'lemon'),title:String(n.title||'Новая заметка').slice(0,64),text:String(n.text||'').slice(0,20000),strokes:(Array.isArray(n.strokes)?n.strokes:[]).slice(0,12000).map(safeStroke)}));
+ const notes=raw.notes.slice(0,1200).filter(n=>Number.isFinite(n.x)&&Number.isFinite(n.y)).map(n=>({id:Number(n.id)||0,x:n.x,y:n.y,w:max(Number(n.w)||320,120,1600),h:max(Number(n.h)||280,110,1600),color:PALETTE[n.color]?n.color:(/^#[0-9a-f]{6}$/i.test(n.color)?n.color:'lemon'),title:String(n.title||'Новая заметка').slice(0,64),text:String(n.text||'').slice(0,20000),strokes:(Array.isArray(n.strokes)?n.strokes:[]).slice(0,12000).map(safeStroke)}));
  const strokes=raw.strokes.slice(0,25000).map(safeStroke);let nextId=Math.max(1,Number(raw.nextId)||1);for(const n of notes){nextId=Math.max(nextId,n.id+1);for(const st of n.strokes)nextId=Math.max(nextId,st.id+1)}for(const st of strokes)nextId=Math.max(nextId,st.id+1);
- const v=raw.view||{};return{version:5,notes,strokes,nextId,background:/^#[0-9a-f]{6}$/i.test(raw.background)?raw.background:'#f8fafb',view:{x:Number.isFinite(v.x)?v.x:0,y:Number.isFinite(v.y)?v.y:0,zoom:max(Number(v.zoom)||1,MIN_ZOOM,MAX_ZOOM)}};
+ const v=raw.view||{};return{version:5,notes,strokes,nextId,background:/^#[0-9a-f]{6}$/i.test(raw.background)?raw.background:'#f8fafb',gridStyle:['dots','lines','squares','none'].includes(raw.gridStyle)?raw.gridStyle:'dots',view:{x:Number.isFinite(v.x)?v.x:0,y:Number.isFinite(v.y)?v.y:0,zoom:max(Number(v.zoom)||1,MIN_ZOOM,MAX_ZOOM)}};
 }
 async function boot(){
   resizeCanvas();db=await openDB();const stored=await readDB()||readLocal();const clean=saneDoc(stored);
@@ -181,14 +182,7 @@ function requestDraw(){if(renderPending)return;renderPending=true;requestAnimati
 function roundPath(c,x,y,w,h,r){const q=Math.min(r,w/2,h/2);c.beginPath();c.moveTo(x+q,y);c.lineTo(x+w-q,y);c.quadraticCurveTo(x+w,y,x+w,y+q);c.lineTo(x+w,y+h-q);c.quadraticCurveTo(x+w,y+h,x+w-q,y+h);c.lineTo(x+q,y+h);c.quadraticCurveTo(x,y+h,x,y+h-q);c.lineTo(x,y+q);c.quadraticCurveTo(x,y,x+q,y);c.closePath()}
 function W(clientX,clientY){const r=canvas.getBoundingClientRect();return{x:(clientX-r.left-model.view.x)/model.view.zoom,y:(clientY-r.top-model.view.y)/model.view.zoom}}
 function S(x,y){return{x:x*model.view.zoom+model.view.x,y:y*model.view.zoom+model.view.y}}
-function drawGrid(c,w,h,v){const z=v.zoom;let step=32;while(step*z<18)step*=2;while(step*z>100)step/=2;
- const left=-v.x/z,right=(w-v.x)/z,top=-v.y/z,bottom=(h-v.y)/z;
- const a=Math.floor(left/step)*step,b=Math.floor(top/step)*step;
- c.fillStyle=darkBackground(model.background)?'#e7f2f4':'#9db7b9';c.globalAlpha=.62;
- const count=((right-left)/step+2)*((bottom-top)/step+2);if(count<15000){
-  for(let x=a;x<=right;x+=step)for(let y=b;y<=bottom;y+=step){c.beginPath();c.arc(x,y,.9/z,0,Math.PI*2);c.fill()}
- }c.globalAlpha=1;
-}
+function drawGrid(c,w,h,v){const style=model.gridStyle||'dots';if(style==='none')return;const z=v.zoom;let step=32;while(step*z<18)step*=2;while(step*z>100)step/=2;const left=-v.x/z,right=(w-v.x)/z,top=-v.y/z,bottom=(h-v.y)/z;const a=Math.floor(left/step)*step,b=Math.floor(top/step)*step;c.fillStyle=c.strokeStyle=darkBackground(model.background)?'#d2e7e6':'#9db7b9';c.globalAlpha=.52;const cols=Math.ceil((right-a)/step)+1,rows=Math.ceil((bottom-b)/step)+1;if(style==='dots'){if(cols*rows<12000)for(let x=a;x<=right;x+=step)for(let y=b;y<=bottom;y+=step){c.beginPath();c.arc(x,y,.9/z,0,Math.PI*2);c.fill()}}else{c.beginPath();c.lineWidth=.8/z;for(let y=b;y<=bottom;y+=step){c.moveTo(left,y);c.lineTo(right,y)}if(style==='squares')for(let x=a;x<=right;x+=step){c.moveTo(x,top);c.lineTo(x,bottom)}c.stroke()}c.globalAlpha=1}
 function darkBackground(col){const a=[1,3,5].map(i=>parseInt((col||'#f8fafb').slice(i,i+2),16)||0);return(a[0]*.2126+a[1]*.7152+a[2]*.0722)<135}
 function notePaletteFor(color){if(PALETTE[color])return PALETTE[color];if(!/^#[0-9a-f]{6}$/i.test(color))return PALETTE.lemon;const r=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16));const mix=(t,f)=>'#'+r.map((n,i)=>Math.round(n*(1-f)+t[i]*f).toString(16).padStart(2,'0')).join('');return{fill:color,top:mix([255,255,255],.13),edge:mix([49,64,68],.24)}}
 // Cache completed Path2D strokes: redrawing the entire board for each Pencil
@@ -261,16 +255,16 @@ function drawNote(c,n,selected){const p=notePaletteFor(n.color),dark=darkBackgro
   c.fillStyle='#fff';c.strokeStyle='#47978a';c.lineWidth=1.7/model.view.zoom;const r=9/model.view.zoom;c.beginPath();c.arc(n.x+n.w,n.y+n.h,r,0,Math.PI*2);c.fill();c.stroke();c.strokeStyle='#589c93';c.beginPath();c.moveTo(n.x+n.w-r*.3,n.y+n.h+r*.3);c.lineTo(n.x+n.w+r*.3,n.y+n.h-r*.3);c.stroke()
  }
  c.restore()}
-function paint(c,w,h,v,withGrid=true,includeSelection=true,density=1){c.setTransform(density,0,0,density,0,0);c.fillStyle=model.background||'#f8fafb';c.fillRect(0,0,w,h);c.save();c.translate(v.x,v.y);c.scale(v.zoom,v.zoom);if(withGrid)drawGrid(c,w,h,v);for(const n of model.notes)drawNote(c,n,includeSelection&&selectedId===n.id);for(const s of model.strokes)drawStroke(c,s);if(includeSelection&&window.DrawNotesV5)window.DrawNotesV5.paintOverlay(c,v);c.restore()}
+function paint(c,w,h,v,withGrid=true,includeSelection=true,density=1){c.setTransform(density,0,0,density,0,0);c.fillStyle=model.background||'#f8fafb';c.fillRect(0,0,w,h);c.save();c.translate(v.x,v.y);c.scale(v.zoom,v.zoom);if(withGrid)drawGrid(c,w,h,v);for(const n of model.notes){if(n.x+n.w< -v.x/v.zoom||n.y+n.h< -v.y/v.zoom||n.x>(w-v.x)/v.zoom||n.y>(h-v.y)/v.zoom)continue;drawNote(c,n,includeSelection&&selectedId===n.id)}for(const s of model.strokes)drawStroke(c,s);if(includeSelection&&window.DrawNotesV5)window.DrawNotesV5.paintOverlay(c,v);c.restore()}
 function draw(){if(!ctx)return;paint(ctx,viewport.w,viewport.h,model.view,true,true,viewport.dpr);$('zoomValue').textContent=(model.view.zoom*100<1?(model.view.zoom*100).toFixed(1):Math.round(model.view.zoom*100))+'%';canvas.style.cursor=tool==='hand'||spaceHeld?'grab':tool==='select'?'default':tool==='eraser'?'cell':'crosshair'}
-function hit(w){for(let i=model.notes.length-1;i>=0;i--){const n=model.notes[i];if(w.x>=n.x&&w.x<=n.x+n.w&&w.y>=n.y&&w.y<=n.y+n.h){const r=22/model.view.zoom;if(selectedId===n.id&&Math.hypot(w.x-(n.x+n.w),w.y-(n.y+n.h))<=r)return{note:n,part:'resize'};return{note:n,part:w.y<=n.y+HEAD?'header':'body'}}}return null}
+function hit(w){for(let i=model.notes.length-1;i>=0;i--){const n=model.notes[i];if(w.x>=n.x&&w.x<=n.x+n.w&&w.y>=n.y&&w.y<=n.y+n.h){const r=30/model.view.zoom;if(selectedId===n.id&&Math.hypot(w.x-(n.x+n.w),w.y-(n.y+n.h))<=r)return{note:n,part:'resize'};return{note:n,part:w.y<=n.y+HEAD?'header':'body'}}}return null}
 function selectNote(n){selectedId=n?n.id:null;syncNotePanel();requestDraw()}
 function syncNotePanel(){const n=getNote(selectedId);$('notePanel').hidden=!n;if(!n)return;$('noteTitle').value=n.title;for(const b of document.querySelectorAll('.note-swatch'))b.setAttribute('aria-pressed',String(b.dataset.noteColor===n.color))}
 function setTool(t){tool=t;for(const b of document.querySelectorAll('.tool'))b.setAttribute('aria-pressed',String(b.dataset.tool===t));$('inkbar').style.display=t==='pen'||t==='marker'||t==='eraser'?'flex':'none';$('inkLabel').textContent=t==='eraser'?'ЛАСТИК':'ЧЕРНИЛА';$('size').max=t==='eraser'?'40':'16';$('size').min=t==='eraser'?'8':'2';if(t==='eraser'&&brushSize<8)brushSize=18;$('size').value=brushSize;$('sizeValue').textContent=brushSize+' px';$('inkSwatches').style.opacity=t==='eraser'?'.35':'1';$('inkSwatches').style.pointerEvents=t==='eraser'?'none':'auto';window.DrawNotesAPI?.onToolChange?.(t);requestDraw()}
 function addNote(){const before=snap();const center=W(viewport.w/2,viewport.h/2);const k=model.notes.length%5;const n={id:id(),x:center.x-160+18*k,y:center.y-140+16*k,w:320,h:280,title:'Новая заметка',color:['lemon','mint','sky','lilac','rose'][model.notes.length%5],text:'',strokes:[]};model.notes.push(n);selectNote(n);commit(before);notify('Стикер готов — пиши Apple Pencil ✎')}
 function bringToFront(n){const ix=model.notes.indexOf(n);if(ix!==-1){model.notes.splice(ix,1);model.notes.push(n)}}
 function startMoveNote(n,evt,id){selectNote(n);const before=snap();bringToFront(n);const w=W(evt.clientX,evt.clientY);gesture={type:'move',id,noteId:n.id,start:w,x:n.x,y:n.y,before,changed:false}}
-function startResizeNote(n,evt,id){const before=snap();gesture={type:'resize',id,noteId:n.id,start:W(evt.clientX,evt.clientY),w:n.w,h:n.h,before,changed:false}}
+function startResizeNote(n,evt,id){selectNote(n);const before=snap();gesture={type:'resize',id,noteId:n.id,start:W(evt.clientX,evt.clientY),w:n.w,h:n.h,before,changed:false}}
 function startPan(evt,id){gesture={type:'pan',id,x:evt.clientX,y:evt.clientY,viewX:model.view.x,viewY:model.view.y}}
 function pointFor(e,target){
  // Sampling at Pencil frequency must not trigger layout reads for every sample.
@@ -356,7 +350,7 @@ function eraseAt(e){
  }
  if(changed){g.changed=true;requestDraw()}
 }
-function pointerDown(e){if(!started||e.button!==undefined&&e.button!==0)return; // Для iPad: только pointerType=pen рисует, touch лишь перемещает.
+function pointerDown(e){if(e.pointerType==='pen')lastPencilInput=performance.now();if(!started||e.button!==undefined&&e.button!==0)return; // Для iPad: только pointerType=pen рисует, touch лишь перемещает.
  const pt=e.pointerType||'mouse';const isTouch=pt==='touch';
  // A resting palm must not interrupt the current Pencil stroke or start a pinch.
  if(isTouch&&gesture?.pointerType==='pen')return;
@@ -371,7 +365,7 @@ function pointerDown(e){if(!started||e.button!==undefined&&e.button!==0)return; 
  if(pt==='pen'&&gesture?.pointerType==='pen'&&(gesture.type==='draw'||gesture.type==='erase'))finishGesture();
  if(isTouch){pointerTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointerTouches.size>=2){beginPinch();return}}
  const w=W(e.clientX,e.clientY),h=hit(w);
- if(isTouch){if(h?.part==='header')startMoveNote(h.note,e,e.pointerId);else{if(h?.note)selectNote(h.note);startPan(e,e.pointerId)}return}
+ if(isTouch){if(h?.part==='resize')startResizeNote(h.note,e,e.pointerId);else if(h?.part==='header')startMoveNote(h.note,e,e.pointerId);else{if(h?.note)selectNote(h.note);startPan(e,e.pointerId)}return}
  if(spaceHeld||tool==='hand'){startPan(e,e.pointerId);return}
   if(tool==='lasso'){window.DrawNotesV5?.beginLasso(e,e.pointerId);return}
  if(tool==='select'){if(h){if(h.part==='resize')startResizeNote(h.note,e,e.pointerId);else startMoveNote(h.note,e,e.pointerId)}else{selectNote(null);startPan(e,e.pointerId)}return}
@@ -383,20 +377,20 @@ function beginPinch(){if(pointerTouches.size<2)return;const p=[...pointerTouches
  const world=W(midX,midY);pinch={dist:Math.max(4,Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)),zoom:model.view.zoom,world};
 }
 function updatePinch(){if(!pinch||pointerTouches.size<2)return;const p=[...pointerTouches.values()].slice(0,2);const midX=(p[0].x+p[1].x)/2,midY=(p[0].y+p[1].y)/2;const dist=Math.max(4,Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y));const z=max(pinch.zoom*dist/pinch.dist,MIN_ZOOM,MAX_ZOOM);model.view.zoom=z;model.view.x=midX-pinch.world.x*z;model.view.y=midY-pinch.world.y*z;requestDraw()}
-function pointerMove(e){if(!started)return;const pt=e.pointerType||'mouse';if(pt==='touch'&&pointerTouches.has(e.pointerId)){pointerTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch){if(e.cancelable)e.preventDefault();updatePinch();return}}
+function pointerMove(e){if(e.pointerType==='pen')lastPencilInput=performance.now();if(!started)return;const pt=e.pointerType||'mouse';if(pt==='touch'&&pointerTouches.has(e.pointerId)){pointerTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch){if(e.cancelable)e.preventDefault();updatePinch();return}}
  if(window.DrawNotesV5?.isLassoPointer(e.pointerId)){if(e.cancelable)e.preventDefault();window.DrawNotesV5.moveLasso(e);return}
   if(!gesture||gesture.id!==e.pointerId)return;if(e.cancelable)e.preventDefault();const g=gesture;
  if(g.type==='draw'){addInkPoints(e)}
  else if(g.type==='erase'){eraseAt(e)}
  else if(g.type==='pan'){model.view.x=g.viewX+e.clientX-g.x;model.view.y=g.viewY+e.clientY-g.y;requestDraw()}
  else if(g.type==='move'){const n=getNote(g.noteId);if(!n)return;const w=W(e.clientX,e.clientY);n.x=g.x+w.x-g.start.x;n.y=g.y+w.y-g.start.y;g.changed=true;requestDraw()}
- else if(g.type==='resize'){const n=getNote(g.noteId);if(!n)return;const w=W(e.clientX,e.clientY);n.w=max(g.w+w.x-g.start.x,190,900);n.h=max(g.h+w.y-g.start.y,170,900);g.changed=true;requestDraw()}
+ else if(g.type==='resize'){const n=getNote(g.noteId);if(!n)return;const w=W(e.clientX,e.clientY);n.w=max(g.w+w.x-g.start.x,120,1600);n.h=max(g.h+w.y-g.start.y,110,1600);g.changed=true;requestDraw()}
 }
 function finishGesture(){if(!gesture)return;const g=gesture;gesture=null;
  if(g.type==='draw'||g.type==='move'||g.type==='resize'||(g.type==='erase'&&g.changed))commit(g.before);
  else if(g.type==='pan')scheduleSave();requestDraw();
 }
-function pointerUp(e){if(window.DrawNotesV5?.isLassoPointer(e.pointerId)){window.DrawNotesV5.endLasso(e);try{canvas.releasePointerCapture(e.pointerId)}catch(_){}return}
+function pointerUp(e){if(e.pointerType==='pen')lastPencilInput=performance.now();if(window.DrawNotesV5?.isLassoPointer(e.pointerId)){window.DrawNotesV5.endLasso(e);try{canvas.releasePointerCapture(e.pointerId)}catch(_){}return}
  if(e.pointerType==='touch'){pointerTouches.delete(e.pointerId);if(pinch){if(pointerTouches.size<2){pinch=null;gesture=null;scheduleSave()}return}}
  if(gesture?.id===e.pointerId){
   if(e.type!=='pointercancel'&&gesture.type==='draw')addInkPoints(e,true); // retain microscopic tip
@@ -676,5 +670,6 @@ app.setTool('pen');refreshBar();
 })();
 
 </script>
+<script src="./v6.js"></script>
 </body>
 </html>
