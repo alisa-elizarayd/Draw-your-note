@@ -4,6 +4,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: draw-notes-v6-assets
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -22,6 +26,7 @@ jobs:
           git add icon-192.png icon-512.png icon-512-maskable.png apple-touch-icon.png
           if ! git diff --cached --quiet; then
             git commit -m "Publish updated v6 iPad and PWA icons"
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
       - name: Check deployable HTML, service worker, manifest and icons
