@@ -72,7 +72,7 @@
   <button class="tool" data-tool="hand" aria-label="Рука и перемещение доски" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 13V5a2 2 0 0 1 4 0v7-8a2 2 0 0 1 4 0v8-6a2 2 0 0 1 4 0v9c0 4-3 7-7 7h-2c-3 0-5-2-7-5l-2-3a2 2 0 0 1 3-3l3 2"/></svg><span class="tool-tip">Перемещать доску</span></button>
 </nav>
 <div id="inkbar" class="inkbar"><span class="bar-label" id="inkLabel">ЧЕРНИЛА</span>
-  <select id="penStyle" aria-label="Тип пера"><option value="smooth">Ручка</option><option value="fountain">Перьевая</option><option value="graphite">Графит</option></select>
+  <select id="penStyle" aria-label="Тип пера"><option value="smooth">Ручка</option><option value="fountain">Перьевая</option><option value="ink">Чернильная</option><option value="graphite">Карандаш</option></select>
   <div class="swatches" id="inkSwatches">
     <button class="swatch" data-ink="#2d414a" style="background:#2d414a" title="Графит" aria-label="Графит" aria-pressed="true"></button>
     <button class="swatch" data-ink="#257d79" style="background:#257d79" title="Морская волна" aria-label="Морская волна" aria-pressed="false"></button>
@@ -120,8 +120,8 @@ const HEAD=43, MIN_ZOOM=.005, MAX_ZOOM=5, DB_NAME='sticky-space-offline-v2', DB_
 let model={version:7,notes:[],strokes:[],nextId:1,background:'#f8fafb',gridStyle:'dots',surface:'plain',view:{x:0,y:0,zoom:1}};
 let selectedId=null,tool='pen',ink='#2d414a',gesture=null;
 const BRUSH_STORAGE='draw-notes-brush-settings';
-const penStyles=['smooth','fountain','graphite'];
-const brushWidths={smooth:4,fountain:4,graphite:4,marker:4,eraser:18};
+const penStyles=['smooth','fountain','ink','graphite'];
+const brushWidths={smooth:4,fountain:4,ink:4,graphite:4,marker:4,eraser:18};
 let penStyle='smooth',lastInkTool='pen';
 try{
  const saved=JSON.parse(localStorage.getItem(BRUSH_STORAGE));
@@ -242,24 +242,35 @@ const strokePathCache=typeof Path2D==='function'?new WeakMap():null;
 const fountainNib=typeof DOMMatrix==='function'&&typeof Path2D==='function'&&Path2D.prototype.addPath
  ?new DOMMatrix().rotate(-35).scale(1,.32):null;
 const inverseNib=fountainNib?.inverse();
-const graphiteTiles=new Map();
-function graphitePattern(c,color){
- if(!graphiteTiles.has(color)){
-  const tile=document.createElement('canvas');
-  tile.width=tile.height=32;
-  const grain=tile.getContext('2d');
-  if(!grain)return color;
-  grain.fillStyle=color;
-  let seed=127;
-  for(let y=0;y<32;y++)for(let x=0;x<32;x++){
-   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-   grain.globalAlpha=.08+.82*((seed>>>24)/255);
-   grain.fillRect(x,y,1,1);
-  }
-  if(graphiteTiles.size>=16)graphiteTiles.delete(graphiteTiles.keys().next().value);
-  graphiteTiles.set(color,tile);
+// A single filled silhouette joins variable-radius samples without dark seams.
+function pressurePath(path,points,width,graphite){
+ const lengths=[0];
+ for(let i=1;i<points.length;i++){
+  lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
  }
- return c.createPattern(graphiteTiles.get(color),'repeat')||color;
+ const length=lengths[lengths.length-1];
+ let previousRadius=0;
+ for(let i=0;i<points.length;i++){
+  const [x,y,pressure]=points[i];
+  const before=points[Math.max(0,i-1)],after=points[Math.min(points.length-1,i+1)];
+  const p=(before[2]+2*pressure+after[2])/4;
+  const base=graphite ? .28+1.88*p*p:.32+.62*p;
+  const taper=length>width*2 ? .25+.75*Math.min(1,lengths[i]/(width*1.3),(length-lengths[i])/(width*1.8)):1;
+  const radius=width*base*taper/2;
+  path.moveTo(x+radius,y);
+  path.arc(x,y,radius,0,Math.PI*2);
+  path.closePath();
+  const distance=lengths[i]-(lengths[i-1]??0);
+  if(distance>0){
+   const nx=(before[1]-y)/distance,ny=(x-before[0])/distance;
+   path.moveTo(before[0]-nx*previousRadius,before[1]-ny*previousRadius);
+   path.lineTo(x-nx*radius,y-ny*radius);
+   path.lineTo(x+nx*radius,y+ny*radius);
+   path.lineTo(before[0]+nx*previousRadius,before[1]+ny*previousRadius);
+   path.closePath();
+  }
+  previousRadius=radius;
+ }
 }
 function drawStroke(c,s){
  const src=s.points;if(!src?.length)return;
@@ -275,6 +286,8 @@ function drawStroke(c,s){
   const tiny=src.length<=3&&Math.hypot(src[src.length-1][0]-src[0][0],src[src.length-1][1]-src[0][1])*zoom<3;
   const dot=src.length===1||(tiny&&Math.hypot(src[src.length-1][0]-src[0][0],src[src.length-1][1]-src[0][1])*zoom<1.1);
   const width=tiny?Math.max(naturalWidth,Math.min(2.2/zoom,naturalWidth*2.5)):naturalWidth;
+  const graphite=s.style==='graphite';
+  const variable=graphite||s.style==='ink';
   const alpha=isMarker?max(Number(s.opacity)||.22,.08,.55):1;
   const path=typeof Path2D==='function'?new Path2D():null;
   const target=path||c;
@@ -285,11 +298,27 @@ function drawStroke(c,s){
     const a=src[i-1],b=src[i+1];
     return [p[0]*.72+(a[0]+b[0])*.14,p[1]*.72+(a[1]+b[1])*.14,p[2]];
    });
+   if(variable&&path){
+    const centerline=[pts[0]];
+    for(let i=1;i<pts.length-1;i++){
+     const next=pts[i+1];
+     const control=pts[i];
+     const from=centerline[centerline.length-1];
+     const end=control.map((v,k)=>(v+next[k])/2);
+     for(const t of [.33,.67,1]){
+      const u=1-t;
+      centerline.push(from.map((v,k)=>u*u*v+2*u*t*control[k]+t*t*end[k]));
+     }
+    }
+    centerline.push(pts[pts.length-1]);
+    pressurePath(path,centerline,Math.max(width,graphite?s.width*1.65:s.width*.90),graphite);
+   }else{
    target.moveTo(pts[0][0],pts[0][1]);
    if(pts.length===2)target.lineTo(pts[1][0],pts[1][1]);
    else{
     for(let i=1;i<pts.length-1;i++)target.quadraticCurveTo(pts[i][0],pts[i][1],(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2);
     const last=pts[pts.length-1];target.quadraticCurveTo(last[0],last[1],last[0],last[1]);
+   }
    }
   }
   const nib=s.style==='fountain'&&path?fountainNib:null;
@@ -298,11 +327,10 @@ function drawStroke(c,s){
    inkPath=new Path2D();
    inkPath.addPath(path,inverseNib);
   }
-  shape={path:inkPath,width,alpha,point:dot,nib};
+  shape={path:inkPath,width,alpha,point:dot,filled:variable&&!!path,nib};
   if(!active&&strokePathCache)strokePathCache.set(s,shape);
  }
- c.save();c.globalAlpha=shape.alpha;c.lineWidth=shape.width;c.lineCap='round';c.lineJoin='round';const color=s.style==='graphite'?graphitePattern(c,s.color):s.color;
- c.strokeStyle=color;c.fillStyle=color;
+ c.save();c.globalAlpha=shape.alpha;c.lineWidth=shape.width;c.lineCap='round';c.lineJoin='round';c.strokeStyle=s.color;c.fillStyle=s.color;
  if(shape.nib){const {a,b,c:skew,d}=shape.nib;c.transform(a,b,skew,d,0,0)}
  if(!shape.path){
   // Fallback for older browsers without Path2D (still preserves pen support).
@@ -313,7 +341,7 @@ function drawStroke(c,s){
    for(let i=1;i<src.length;i++)c.lineTo(src[i][0],src[i][1]);
   }
   if(shape.point)c.fill();else c.stroke();
- }else if(shape.point)c.fill(shape.path);else c.stroke(shape.path);
+ }else if(shape.point||shape.filled)c.fill(shape.path);else c.stroke(shape.path);
  c.restore();
 }
 // Keep completed ink in two bounded bitmaps: the board and the selected note.
