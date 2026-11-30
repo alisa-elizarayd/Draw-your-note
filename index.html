@@ -31,6 +31,14 @@
 @media(max-width:390px){.brand small{display:none}.brand{gap:5px}.top-actions{gap:0}.icon-btn{width:31px}.status .save-word{display:none}.inkbar{gap:5px}.size-range{width:52px}.note-panel{width:215px}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 #backgroundPanelV6{position:fixed;z-index:19;right:18px;top:132px;width:min(350px,calc(100vw - 36px));background:white;border:1px solid #d9e5e2;border-radius:20px;padding:16px;box-shadow:0 14px 45px #1e42402a;color:#263641}#backgroundPanelV6[hidden]{display:none}#backgroundPanelV6 strong{font-size:16px}#closeBackgroundV6{float:right;background:transparent;font-size:24px}.background-presets-v6,.background-grid-v6{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.background-grid-v6{grid-template-columns:repeat(2,1fr)}.background-presets-v6 button,.background-grid-v6 button,#backgroundHSBV6{border:1px solid #d6e3e1;border-radius:12px;padding:12px 6px;background:#f5faf9;color:#254c4a;font-size:12px;min-height:43px}#backgroundHSBV6{width:100%}.background-presets-v6 button[aria-pressed=true],.background-grid-v6 button[aria-pressed=true]{outline:2px solid #23796f}
+/* v7 — paper notes and tactile board surfaces; existing sticky design untouched. */
+.paper-add-v7{bottom:calc(92px + env(safe-area-inset-bottom));background:#fffaf0;color:#755842;border-color:#e7d9bb;box-shadow:0 12px 28px rgba(90,73,55,.12)}
+.paper-add-v7:hover{background:#f8eaca}
+.paper-attach-v7{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.paper-attach-v7[hidden]{display:none}
+.paper-attach-v7 span{grid-column:1/-1;color:#809096;font-size:11px;font-weight:650}
+.paper-attach-v7 button{background:#f8f2e6;border:1px solid #e8dac6;border-radius:10px;padding:9px 5px;color:#584c40;font-size:12px}
+.paper-attach-v7 button[aria-pressed=true]{background:#e5f4ed;border-color:#6fa99a}
+@media(max-width:720px){.paper-add-v7{bottom:calc(189px + env(safe-area-inset-bottom));right:12px}}
 </style>
 </head>
 <body>
@@ -81,10 +89,12 @@
     <button class="note-swatch" data-note-color="lilac" style="background:#efe2ff" aria-label="Лиловый" aria-pressed="false"></button>
     <button class="note-swatch" data-note-color="rose" style="background:#ffe2e5" aria-label="Розовый" aria-pressed="false"></button>
   </div>
+  <div id="paperAttachV7" class="paper-attach-v7" hidden><span>Крепление бумажки</span><button type="button" data-attach="pin">📍 Кнопка</button><button type="button" data-attach="clip">⌁ Скрепка</button></div>
   <div class="panel-actions"><button class="panel-btn" id="editText">✎ Напечатать</button><button class="panel-btn" id="duplicate">▤ Копия</button><button class="panel-btn" id="front">↑ На передний план</button><button class="panel-btn danger" id="delete">⌫ Удалить</button></div>
   <div class="panel-foot">Пиши Pencil прямо по стикеру — поверх напечатанного текста. Перемещай за верхнюю полоску пальцем или инструментом «Выделить».</div>
 </section>
 <div class="bottomleft"><div id="saveStatus" class="status"><span id="saveDot" class="status-dot"></span><span class="save-word" id="saveWord">Подключаем сохранение…</span><span id="inputHint"> · Apple Pencil пишет</span></div><div class="zoom-box"><button id="zoomOut" aria-label="Уменьшить масштаб">−</button><output id="zoomValue">100%</output><button id="zoomIn" aria-label="Увеличить масштаб">+</button></div></div>
+<button class="add-button paper-add-v7" id="addPaper"><span class="plus">▤</span> Бумажка</button>
 <button class="add-button" id="addNote"><span class="plus">+</span> Новый стикер</button>
 <div class="toast" id="toast" role="status"></div>
 <div id="editOverlay" class="overlay" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><h2 id="modalTitle">Текст стикера</h2><p>Пиши текст с клавиатуры или оставь поле пустым и рисуй прямо на стикере Apple Pencil. Можно сочетать оба способа.</p><textarea id="noteText" placeholder="Например:\n☐ Купить цветы\n☐ Позвонить бабушке\n☐ Выпить кофе"></textarea><div class="modal-actions"><button class="btn-ghost" id="cancelText">Отмена</button><button class="btn-primary" id="saveText">Готово</button></div></div></div>
@@ -103,7 +113,7 @@ const PALETTE={
   rose:{fill:'#ffe6e8',top:'#ffdce0',edge:'#f3d0d6'}
 };
 const HEAD=43, MIN_ZOOM=.005, MAX_ZOOM=5, DB_NAME='sticky-space-offline-v2', DB_KEY='main';
-let model={version:5,notes:[],strokes:[],nextId:1,background:'#f8fafb',gridStyle:'dots',view:{x:0,y:0,zoom:1}};
+let model={version:5,notes:[],strokes:[],nextId:1,background:'#f8fafb',gridStyle:'dots',surface:'plain',view:{x:0,y:0,zoom:1}};
 let selectedId=null,tool='pen',ink='#2d414a',brushSize=4,gesture=null;
 let db=null,storageType='none',savingTimer=null,toastTimer=null,renderPending=false;
 let lastPencilInput=-Infinity;let undo=[],redo=[],started=false,viewport={w:1,h:1,dpr:1},pointerTouches=new Map(),pinch=null,spaceHeld=false;
@@ -111,13 +121,13 @@ const clone = a => JSON.parse(JSON.stringify(a));
 // Copy-on-write undo snapshots: previous strokes and their points are immutable
 // once a gesture ends. Cloning 1000s of points at EVERY Pencil contact caused a
 // noticeable pause between letters on iPad, even before the first ink sample.
-const snap=()=>({notes:model.notes.map(n=>({...n,strokes:n.strokes.slice()})),strokes:model.strokes.slice(),nextId:model.nextId,background:model.background,gridStyle:model.gridStyle||'dots'});
+const snap=()=>({notes:model.notes.map(n=>({...n,strokes:n.strokes.slice()})),strokes:model.strokes.slice(),nextId:model.nextId,background:model.background,gridStyle:model.gridStyle||'dots',surface:model.surface||'plain'});
 function unchanged(before){
-  if(before.background!==model.background||before.gridStyle!==(model.gridStyle||'dots')||before.nextId!==model.nextId||before.notes.length!==model.notes.length||before.strokes.length!==model.strokes.length)return false;
+  if(before.background!==model.background||before.gridStyle!==(model.gridStyle||'dots')||before.surface!==(model.surface||'plain')||before.nextId!==model.nextId||before.notes.length!==model.notes.length||before.strokes.length!==model.strokes.length)return false;
   for(let i=0;i<model.strokes.length;i++)if(before.strokes[i]!==model.strokes[i])return false;
   for(let i=0;i<model.notes.length;i++){
     const a=before.notes[i],b=model.notes[i];
-    if(a.id!==b.id||a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.title!==b.title||a.text!==b.text||a.color!==b.color||a.strokes.length!==b.strokes.length)return false;
+    if(a.id!==b.id||a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||a.title!==b.title||a.text!==b.text||a.color!==b.color||a.kind!==b.kind||a.attachment!==b.attachment||a.strokes.length!==b.strokes.length)return false;
     for(let j=0;j<b.strokes.length;j++)if(a.strokes[j]!==b.strokes[j])return false;
   }
   return true;
@@ -165,9 +175,9 @@ async function saveNow(){clearTimeout(savingTimer);if(!started)return;
 function saneDoc(raw){
  if(!raw||typeof raw!=='object'||!Array.isArray(raw.notes)||!Array.isArray(raw.strokes))return null;
  const safeStroke=s=>({opacity:s.tool==='marker'?max(Number(s.opacity)||.22,.08,.55):1,id:Number.isFinite(s.id)?s.id:0,tool:s.tool==='marker'?'marker':'pen',color:typeof s.color==='string'?s.color:'#2d414a',width:max(Number(s.width)||4,1,40),points:(Array.isArray(s.points)?s.points:[]).filter(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])).slice(0,35000).map(p=>[p[0],p[1],max(Number(p[2])||.5,.05,1)])});
- const notes=raw.notes.slice(0,1200).filter(n=>Number.isFinite(n.x)&&Number.isFinite(n.y)).map(n=>({id:Number(n.id)||0,x:n.x,y:n.y,w:max(Number(n.w)||320,120,1600),h:max(Number(n.h)||280,110,1600),color:PALETTE[n.color]?n.color:(/^#[0-9a-f]{6}$/i.test(n.color)?n.color:'lemon'),title:String(n.title||'Новая заметка').slice(0,64),text:String(n.text||'').slice(0,20000),strokes:(Array.isArray(n.strokes)?n.strokes:[]).slice(0,12000).map(safeStroke)}));
+ const notes=raw.notes.slice(0,1200).filter(n=>Number.isFinite(n.x)&&Number.isFinite(n.y)).map(n=>({id:Number(n.id)||0,x:n.x,y:n.y,w:max(Number(n.w)||320,120,1600),h:max(Number(n.h)||280,110,1600),color:PALETTE[n.color]?n.color:(/^#[0-9a-f]{6}$/i.test(n.color)?n.color:'lemon'),kind:n.kind==='paper'?'paper':'sticky',attachment:n.attachment==='clip'?'clip':'pin',title:String(n.title||'Новая заметка').slice(0,64),text:String(n.text||'').slice(0,20000),strokes:(Array.isArray(n.strokes)?n.strokes:[]).slice(0,12000).map(safeStroke)}));
  const strokes=raw.strokes.slice(0,25000).map(safeStroke);let nextId=Math.max(1,Number(raw.nextId)||1);for(const n of notes){nextId=Math.max(nextId,n.id+1);for(const st of n.strokes)nextId=Math.max(nextId,st.id+1)}for(const st of strokes)nextId=Math.max(nextId,st.id+1);
- const v=raw.view||{};return{version:5,notes,strokes,nextId,background:/^#[0-9a-f]{6}$/i.test(raw.background)?raw.background:'#f8fafb',gridStyle:['dots','lines','squares','none'].includes(raw.gridStyle)?raw.gridStyle:'dots',view:{x:Number.isFinite(v.x)?v.x:0,y:Number.isFinite(v.y)?v.y:0,zoom:max(Number(v.zoom)||1,MIN_ZOOM,MAX_ZOOM)}};
+ const v=raw.view||{};return{version:5,notes,strokes,nextId,background:/^#[0-9a-f]{6}$/i.test(raw.background)?raw.background:'#f8fafb',gridStyle:['dots','lines','squares','none'].includes(raw.gridStyle)?raw.gridStyle:'dots',surface:['plain','cork','wood','kraft','darkwood'].includes(raw.surface)?raw.surface:'plain',view:{x:Number.isFinite(v.x)?v.x:0,y:Number.isFinite(v.y)?v.y:0,zoom:max(Number(v.zoom)||1,MIN_ZOOM,MAX_ZOOM)}};
 }
 async function boot(){
   resizeCanvas();db=await openDB();const stored=await readDB()||readLocal();const clean=saneDoc(stored);
@@ -236,7 +246,94 @@ function drawStroke(c,s){
  c.restore();
 }
 function linesForText(c,text,maxWidth){const lines=[];String(text).split('\n').forEach(par=>{if(par===''){lines.push('');return}let line='';for(const word of par.split(/\s+/)){const maybe=line?line+' '+word:word;if(c.measureText(maybe).width<=maxWidth||!line){line=maybe}else{lines.push(line);line=word}if(c.measureText(line).width>maxWidth){let part='';for(const ch of line){if(c.measureText(part+ch).width>maxWidth&&part){lines.push(part);part=ch}else part+=ch}line=part}}lines.push(line)});return lines}
-function drawNote(c,n,selected){const p=notePaletteFor(n.color),dark=darkBackground(p.fill);c.save();
+
+// Dedicated illustration for a sheet of paper — no change to the original sticky renderer.
+// The attachment is decorative; both variants use the exact same stroke/selection model.
+function drawPaperNote(c,n,selected){
+ const p=notePaletteFor(n.color);const x=n.x,y=n.y,w=n.w,h=n.h,head=HEAD;
+ c.save();
+ c.shadowColor='rgba(53,44,31,.22)';c.shadowBlur=18;c.shadowOffsetX=3;c.shadowOffsetY=9;
+ roundPath(c,x,y,w,h,4);c.fillStyle=p.fill;c.fill();
+ c.shadowColor='transparent';c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;
+ c.strokeStyle='rgba(103,87,68,.22)';c.lineWidth=.9;roundPath(c,x,y,w,h,4);c.stroke();
+ // Fine paper grain: a few unobtrusive fibers, deterministic and cheap.
+ c.save();roundPath(c,x,y,w,h,4);c.clip();c.strokeStyle='rgba(142,123,97,.055)';c.lineWidth=.65;
+ for(let i=0;i<11;i++){const py=y+10+i*(h-20)/11;c.beginPath();c.moveTo(x+11,py);c.lineTo(x+w-11,py);c.stroke()}
+ c.restore();
+ // Folded lower corner.
+ c.beginPath();c.moveTo(x+w-28,y+h);c.lineTo(x+w,y+h-28);c.lineTo(x+w,y+h);c.closePath();c.fillStyle='rgba(179,163,137,.16)';c.fill();
+ c.beginPath();c.moveTo(x+w-28,y+h);c.lineTo(x+w,y+h-28);c.strokeStyle='rgba(145,126,101,.18)';c.stroke();
+ // Header stays a movable grip; Pencil ink and title work as with sticky notes.
+ c.fillStyle='#645748';c.textBaseline='middle';c.font='650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+ let title=n.title||'Новая бумажка';while(c.measureText(title).width>w-70&&title.length>2)title=title.slice(0,-2)+'…';
+ c.fillText(title,x+26,y+head/2+2);
+ c.beginPath();c.moveTo(x+17,y+head);c.lineTo(x+w-17,y+head);c.strokeStyle='rgba(112,97,77,.18)';c.stroke();
+ if(n.text){c.save();c.beginPath();c.rect(x+9,y+head+3,w-18,h-head-11);c.clip();c.fillStyle='#5e554d';c.font='15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';c.textBaseline='top';let py=y+head+15;for(const line of linesForText(c,n.text,w-35)){c.fillText(line,x+18,py);py+=23;if(py>y+h+23)break}c.restore()}
+ c.save();roundPath(c,x,y,w,h,4);c.clip();c.translate(x,y);for(const stroke of n.strokes)drawStroke(c,stroke);c.restore();
+ // Pin / metal clip are deliberately drawn last, visually attached to the sheet.
+ if((n.attachment||'pin')==='clip'){
+  const px=x+w-32,py=y-8;c.save();c.translate(px,py);c.rotate(-.16);
+  c.beginPath();c.moveTo(0,26);c.bezierCurveTo(-11,11,-11,-6,2,-9);c.bezierCurveTo(16,-11,19,3,14,15);c.lineTo(5,37);
+  c.bezierCurveTo(1,43,-8,39,-7,31);c.lineWidth=4.5;c.lineCap='round';c.lineJoin='round';c.strokeStyle='#9da5a5';c.stroke();
+  c.beginPath();c.moveTo(0,26);c.bezierCurveTo(-11,11,-11,-6,2,-9);c.bezierCurveTo(16,-11,19,3,14,15);c.lineTo(5,37);
+  c.lineWidth=2;c.strokeStyle='#f6fbfb';c.stroke();c.restore()
+ }else{
+  const px=x+w/2,py=y+9;
+  c.save();c.shadowColor='rgba(57,38,28,.32)';c.shadowBlur=5;c.shadowOffsetY=3;
+  c.beginPath();c.ellipse(px+2,py+5,8,4,0,0,Math.PI*2);c.fillStyle='rgba(62,45,38,.22)';c.fill();c.restore();
+  c.beginPath();c.arc(px,py,8,0,Math.PI*2);c.fillStyle='#bd635a';c.fill();c.lineWidth=1.4;c.strokeStyle='#8c4944';c.stroke();
+  c.beginPath();c.ellipse(px-2,py-2,3.2,2,0,0,Math.PI*2);c.fillStyle='rgba(255,255,255,.65)';c.fill()
+ }
+ if(selected){
+  c.strokeStyle='#65a99f';c.lineWidth=2.3/model.view.zoom;c.setLineDash([7/model.view.zoom,5/model.view.zoom]);
+  roundPath(c,x-4/model.view.zoom,y-4/model.view.zoom,w+8/model.view.zoom,h+8/model.view.zoom,5);c.stroke();c.setLineDash([]);
+  const r=9/model.view.zoom;c.beginPath();c.arc(x+w,y+h,r,0,Math.PI*2);c.fillStyle='#fff';c.fill();c.strokeStyle='#47978a';c.lineWidth=1.7/model.view.zoom;c.stroke()
+ }
+ c.restore()
+}
+// Deterministic seamless-ish canvas texture tiles cached once per material.
+// No remote assets; patterns work in the offline PWA and PNG export.
+const surfaceTilesV7=new Map();
+function makeSurfaceTileV7(kind){
+ const tile=document.createElement('canvas');tile.width=256;tile.height=256;
+ const q=tile.getContext('2d');const dark=kind==='darkwood',wood=kind==='wood'||dark;
+ q.fillStyle=kind==='cork'?'#bc9169':kind==='kraft'?'#cba77b':dark?'#4a3128':'#d0a47b';q.fillRect(0,0,256,256);
+ let seed=kind==='cork'?8793:kind==='kraft'?4238:dark?8934:3124;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return(seed>>>0)/4294967296};
+ if(wood){
+  for(let i=0;i<115;i++){
+   const y=rand()*256,thick=.3+rand()*2.2;
+   q.strokeStyle=dark?'rgba(246,192,132,'+(.03+rand()*.10)+')':'rgba(100,58,27,'+(.03+rand()*.12)+')';
+   q.lineWidth=thick;q.beginPath();q.moveTo(0,y);
+   q.bezierCurveTo(72,y+(rand()-.5)*8,170,y+(rand()-.5)*8,256,y);q.stroke()
+  }
+  for(let k=0;k<2;k++){const x=35+rand()*190,y=45+rand()*160;
+   q.strokeStyle=dark?'rgba(228,170,112,.07)':'rgba(112,69,30,.09)';
+   for(let j=0;j<3;j++){q.beginPath();q.ellipse(x,y,10+j*7,4+j*3,-.13,0,Math.PI*2);q.stroke()}
+  }
+ }else{
+  for(let i=0;i<4600;i++){
+   const x=rand()*256,y=rand()*256,r=kind==='cork'?.3+rand()*1.8:.2+rand()*.8;
+   q.fillStyle=kind==='cork'?(rand()>.42?'rgba(94,57,33,.16)':'rgba(255,230,177,.17)'):(rand()>.5?'rgba(91,67,43,.07)':'rgba(255,255,255,.15)');
+   q.fillRect(x,y,r,r)
+  }
+  if(kind==='cork')for(let i=0;i<70;i++){
+   q.strokeStyle='rgba(91,57,34,.10)';q.lineWidth=.5+rand()*.7;q.beginPath();
+   const x=rand()*256,y=rand()*256;q.moveTo(x,y);q.lineTo(x+rand()*9,y+rand()*5);q.stroke()
+  }
+ }
+ return tile
+}
+function drawSurfaceV7(c,w,h,v){
+ const kind=model.surface||'plain';if(kind==='plain')return;
+ if(!surfaceTilesV7.has(kind))surfaceTilesV7.set(kind,makeSurfaceTileV7(kind));
+ const tile=surfaceTilesV7.get(kind);const pattern=c.createPattern(tile,'repeat');if(!pattern)return;
+ // Textures anchored to world space (they move with the board).
+ c.save();c.fillStyle=pattern;
+ const left=-v.x/v.zoom,top=-v.y/v.zoom;
+ c.fillRect(left,top,w/v.zoom,h/v.zoom);c.restore()
+}
+function drawNote(c,n,selected){if(n.kind==='paper'){drawPaperNote(c,n,selected);return}const p=notePaletteFor(n.color),dark=darkBackground(p.fill);c.save();
  c.shadowColor='rgba(62,76,90,.13)';c.shadowBlur=22;c.shadowOffsetY=7;roundPath(c,n.x,n.y,n.w,n.h,14);c.fillStyle=p.fill;c.fill();c.shadowColor='transparent';c.shadowBlur=0;c.shadowOffsetY=0;
  roundPath(c,n.x,n.y,n.w,n.h,14);c.lineWidth=1;c.strokeStyle=p.edge;c.stroke();
  c.save();roundPath(c,n.x,n.y,n.w,n.h,14);c.clip();c.fillStyle=p.top;c.fillRect(n.x,n.y,n.w,HEAD);c.restore();
@@ -255,13 +352,13 @@ function drawNote(c,n,selected){const p=notePaletteFor(n.color),dark=darkBackgro
   c.fillStyle='#fff';c.strokeStyle='#47978a';c.lineWidth=1.7/model.view.zoom;const r=9/model.view.zoom;c.beginPath();c.arc(n.x+n.w,n.y+n.h,r,0,Math.PI*2);c.fill();c.stroke();c.strokeStyle='#589c93';c.beginPath();c.moveTo(n.x+n.w-r*.3,n.y+n.h+r*.3);c.lineTo(n.x+n.w+r*.3,n.y+n.h-r*.3);c.stroke()
  }
  c.restore()}
-function paint(c,w,h,v,withGrid=true,includeSelection=true,density=1){c.setTransform(density,0,0,density,0,0);c.fillStyle=model.background||'#f8fafb';c.fillRect(0,0,w,h);c.save();c.translate(v.x,v.y);c.scale(v.zoom,v.zoom);if(withGrid)drawGrid(c,w,h,v);for(const n of model.notes){if(n.x+n.w< -v.x/v.zoom||n.y+n.h< -v.y/v.zoom||n.x>(w-v.x)/v.zoom||n.y>(h-v.y)/v.zoom)continue;drawNote(c,n,includeSelection&&selectedId===n.id)}for(const s of model.strokes)drawStroke(c,s);if(includeSelection&&window.DrawNotesV5)window.DrawNotesV5.paintOverlay(c,v);c.restore()}
+function paint(c,w,h,v,withGrid=true,includeSelection=true,density=1){c.setTransform(density,0,0,density,0,0);c.fillStyle=model.background||'#f8fafb';c.fillRect(0,0,w,h);c.save();c.translate(v.x,v.y);c.scale(v.zoom,v.zoom);if((model.surface||'plain')!=='plain')drawSurfaceV7(c,w,h,v);if(withGrid)drawGrid(c,w,h,v);for(const n of model.notes){if(n.x+n.w< -v.x/v.zoom||n.y+n.h< -v.y/v.zoom||n.x>(w-v.x)/v.zoom||n.y>(h-v.y)/v.zoom)continue;drawNote(c,n,includeSelection&&selectedId===n.id)}for(const s of model.strokes)drawStroke(c,s);if(includeSelection&&window.DrawNotesV5)window.DrawNotesV5.paintOverlay(c,v);c.restore()}
 function draw(){if(!ctx)return;paint(ctx,viewport.w,viewport.h,model.view,true,true,viewport.dpr);$('zoomValue').textContent=(model.view.zoom*100<1?(model.view.zoom*100).toFixed(1):Math.round(model.view.zoom*100))+'%';canvas.style.cursor=tool==='hand'||spaceHeld?'grab':tool==='select'?'default':tool==='eraser'?'cell':'crosshair'}
 function hit(w){for(let i=model.notes.length-1;i>=0;i--){const n=model.notes[i];if(w.x>=n.x&&w.x<=n.x+n.w&&w.y>=n.y&&w.y<=n.y+n.h){const r=30/model.view.zoom;if(selectedId===n.id&&Math.hypot(w.x-(n.x+n.w),w.y-(n.y+n.h))<=r)return{note:n,part:'resize'};return{note:n,part:w.y<=n.y+HEAD?'header':'body'}}}return null}
 function selectNote(n){selectedId=n?n.id:null;syncNotePanel();requestDraw()}
-function syncNotePanel(){const n=getNote(selectedId);$('notePanel').hidden=!n;if(!n)return;$('noteTitle').value=n.title;for(const b of document.querySelectorAll('.note-swatch'))b.setAttribute('aria-pressed',String(b.dataset.noteColor===n.color))}
+function syncNotePanel(){const n=getNote(selectedId);$('notePanel').hidden=!n;const attachmentPanel=$('paperAttachV7');if(attachmentPanel)attachmentPanel.hidden=!n||n.kind!=='paper';if(!n)return;if(attachmentPanel)for(const button of attachmentPanel.querySelectorAll('[data-attach]'))button.setAttribute('aria-pressed',String((n.attachment||'pin')===button.dataset.attach));$('noteTitle').value=n.title;for(const b of document.querySelectorAll('.note-swatch'))b.setAttribute('aria-pressed',String(b.dataset.noteColor===n.color))}
 function setTool(t){tool=t;for(const b of document.querySelectorAll('.tool'))b.setAttribute('aria-pressed',String(b.dataset.tool===t));$('inkbar').style.display=t==='pen'||t==='marker'||t==='eraser'?'flex':'none';$('inkLabel').textContent=t==='eraser'?'ЛАСТИК':'ЧЕРНИЛА';$('size').max=t==='eraser'?'40':'16';$('size').min=t==='eraser'?'8':'2';if(t==='eraser'&&brushSize<8)brushSize=18;$('size').value=brushSize;$('sizeValue').textContent=brushSize+' px';$('inkSwatches').style.opacity=t==='eraser'?'.35':'1';$('inkSwatches').style.pointerEvents=t==='eraser'?'none':'auto';window.DrawNotesAPI?.onToolChange?.(t);requestDraw()}
-function addNote(){const before=snap();const center=W(viewport.w/2,viewport.h/2);const k=model.notes.length%5;const n={id:id(),x:center.x-160+18*k,y:center.y-140+16*k,w:320,h:280,title:'Новая заметка',color:['lemon','mint','sky','lilac','rose'][model.notes.length%5],text:'',strokes:[]};model.notes.push(n);selectNote(n);commit(before);notify('Стикер готов — пиши Apple Pencil ✎')}
+function addNote(kind='sticky'){const paper=kind==='paper';const before=snap();const center=W(viewport.w/2,viewport.h/2);const k=model.notes.length%5;const n={id:id(),x:center.x-160+18*k,y:center.y-140+16*k,w:320,h:paper?400:280,title:paper?'Новая бумажка':'Новая заметка',color:paper?'#fffdf5':['lemon','mint','sky','lilac','rose'][model.notes.length%5],kind:paper?'paper':'sticky',attachment:'pin',text:'',strokes:[]};model.notes.push(n);selectNote(n);commit(before);notify(paper?'Бумажка прикреплена — пиши Pencil ✎':'Стикер готов — пиши Apple Pencil ✎')}
 function bringToFront(n){const ix=model.notes.indexOf(n);if(ix!==-1){model.notes.splice(ix,1);model.notes.push(n)}}
 function startMoveNote(n,evt,id){selectNote(n);const before=snap();bringToFront(n);const w=W(evt.clientX,evt.clientY);gesture={type:'move',id,noteId:n.id,start:w,x:n.x,y:n.y,before,changed:false}}
 function startResizeNote(n,evt,id){selectNote(n);const before=snap();gesture={type:'resize',id,noteId:n.id,start:W(evt.clientX,evt.clientY),w:n.w,h:n.h,before,changed:false}}
@@ -435,7 +532,7 @@ function exportPNG(){const b=contentBounds();if(!b){notify('На доске по
 for(const b of document.querySelectorAll('[data-tool]'))b.addEventListener('click',()=>setTool(b.dataset.tool));
 for(const b of document.querySelectorAll('[data-ink]'))b.addEventListener('click',()=>{ink=b.dataset.ink;for(const s of document.querySelectorAll('[data-ink]'))s.setAttribute('aria-pressed',String(s===b))});
 $('size').addEventListener('input',e=>{brushSize=Number(e.target.value);$('sizeValue').textContent=brushSize+' px'});
-$('addNote').addEventListener('click',addNote);$('undo').addEventListener('click',doUndo);$('redo').addEventListener('click',doRedo);$('center').addEventListener('click',fitContent);$('zoomIn').addEventListener('click',()=>setZoom(model.view.zoom*(model.view.zoom<.1?1.6:1.25)));$('zoomOut').addEventListener('click',()=>setZoom(model.view.zoom/(model.view.zoom<=.1?1.6:1.25)));
+$('addNote').addEventListener('click',()=>addNote('sticky'));$('addPaper').addEventListener('click',()=>addNote('paper'));for(const button of document.querySelectorAll('#paperAttachV7 [data-attach]'))button.addEventListener('click',()=>{const n=getNote(selectedId);if(!n||n.kind!=='paper')return;const before=snap();n.attachment=button.dataset.attach;commit(before);syncNotePanel()});$('undo').addEventListener('click',doUndo);$('redo').addEventListener('click',doRedo);$('center').addEventListener('click',fitContent);$('zoomIn').addEventListener('click',()=>setZoom(model.view.zoom*(model.view.zoom<.1?1.6:1.25)));$('zoomOut').addEventListener('click',()=>setZoom(model.view.zoom/(model.view.zoom<=.1?1.6:1.25)));
 $('menuToggle').addEventListener('click',()=>{$('menu').hidden=!$('menu').hidden;$('menuToggle').setAttribute('aria-expanded',String(!$('menu').hidden))});
 $('exportJson').addEventListener('click',exportBackup);$('importJson').addEventListener('click',()=>{hideMenu();$('backupFile').click()});$('backupFile').addEventListener('change',e=>importBackup(e.target.files[0]));$('exportPng').addEventListener('click',exportPNG);
 $('clearAll').addEventListener('click',()=>{hideMenu();if(!confirm('Удалить ВСЕ стикеры и рисунки на доске? Отменить действие можно кнопкой «Назад».'))return;const before=snap();model.notes=[];model.strokes=[];selectNote(null);commit(before);notify('Доска очищена')});
