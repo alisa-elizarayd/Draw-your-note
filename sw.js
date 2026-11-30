@@ -1,5 +1,5 @@
 /* Draw your notes — offline-first app shell. Bump CACHE_VERSION for new releases. */
-const CACHE_VERSION = 'draw-your-notes-v6-20261129';
+const CACHE_VERSION = 'draw-your-notes-v7-20261130';
 const APP_SHELL = ['./','./index.html','./v6.js','./manifest.webmanifest','./favicon.svg','./icon-192.png','./icon-512.png','./icon-512-maskable.png','./apple-touch-icon.png'];
 const BASE = new URL('./', self.location.href);
 self.addEventListener('install', event => {
