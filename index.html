@@ -39,6 +39,8 @@
 .paper-attach-v7 button{background:#f8f2e6;border:1px solid #e8dac6;border-radius:10px;padding:9px 5px;color:#584c40;font-size:12px}
 .paper-attach-v7 button[aria-pressed=true]{background:#e5f4ed;border-color:#6fa99a}
 @media(max-width:720px){.paper-add-v7{bottom:calc(189px + env(safe-area-inset-bottom));right:12px}}
+#penStyle{min-height:34px;max-width:106px;border:1px solid #d5e0dc;border-radius:9px;background:#f4f7f5;color:#344e4d;padding:2px 5px;font:inherit;font-size:13px}
+@media(max-width:390px){#penStyle{max-width:88px;font-size:12px}}
 </style>
 </head>
 <body>
@@ -70,6 +72,7 @@
   <button class="tool" data-tool="hand" aria-label="Рука и перемещение доски" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 13V5a2 2 0 0 1 4 0v7-8a2 2 0 0 1 4 0v8-6a2 2 0 0 1 4 0v9c0 4-3 7-7 7h-2c-3 0-5-2-7-5l-2-3a2 2 0 0 1 3-3l3 2"/></svg><span class="tool-tip">Перемещать доску</span></button>
 </nav>
 <div id="inkbar" class="inkbar"><span class="bar-label" id="inkLabel">ЧЕРНИЛА</span>
+  <select id="penStyle" aria-label="Тип пера"><option value="smooth">Ручка</option><option value="fountain">Перьевая</option><option value="graphite">Графит</option></select>
   <div class="swatches" id="inkSwatches">
     <button class="swatch" data-ink="#2d414a" style="background:#2d414a" title="Графит" aria-label="Графит" aria-pressed="true"></button>
     <button class="swatch" data-ink="#257d79" style="background:#257d79" title="Морская волна" aria-label="Морская волна" aria-pressed="false"></button>
@@ -115,7 +118,27 @@ const PALETTE={
 };
 const HEAD=43, MIN_ZOOM=.005, MAX_ZOOM=5, DB_NAME='sticky-space-offline-v2', DB_KEY='main';
 let model={version:7,notes:[],strokes:[],nextId:1,background:'#f8fafb',gridStyle:'dots',surface:'plain',view:{x:0,y:0,zoom:1}};
-let selectedId=null,tool='pen',ink='#2d414a',brushSize=4,gesture=null;
+let selectedId=null,tool='pen',ink='#2d414a',gesture=null;
+const BRUSH_STORAGE='draw-notes-brush-settings';
+const penStyles=['smooth','fountain','graphite'];
+const brushWidths={smooth:4,fountain:4,graphite:4,marker:4,eraser:18};
+let penStyle='smooth',lastInkTool='pen';
+try{
+ const saved=JSON.parse(localStorage.getItem(BRUSH_STORAGE));
+ if(penStyles.includes(saved?.penStyle))penStyle=saved.penStyle;
+ if(['pen','marker','eraser'].includes(saved?.tool))lastInkTool=saved.tool;
+ for(const key of Object.keys(brushWidths)){
+  const width=saved?.widths?.[key];
+  if(Number.isFinite(width)){
+   const eraser=key==='eraser';
+   brushWidths[key]=Math.min(eraser?40:16,Math.max(eraser?8:2,Math.round(width)));
+  }
+ }
+}catch(_){}
+function saveBrushSettings(){
+ try{localStorage.setItem(BRUSH_STORAGE,JSON.stringify({penStyle,tool:lastInkTool,widths:brushWidths}))}catch(_){}
+}
+const brushKey=()=>tool==='pen'?penStyle:tool;
 let db=null,storageType='none',savingTimer=null,toastTimer=null,renderPending=false;
 let stylusContact=null;
 let lastPencilInput=-Infinity;let undo=[],redo=[],started=false,viewport={w:1,h:1,dpr:1},pointerTouches=new Map(),pinch=null,spaceHeld=false;
@@ -191,7 +214,7 @@ async function saveNow(){clearTimeout(savingTimer);if(!started)return;
 }
 function saneDoc(raw){
  if(!raw||typeof raw!=='object'||!Array.isArray(raw.notes)||!Array.isArray(raw.strokes))return null;
- const safeStroke=s=>({opacity:s.tool==='marker'?max(Number(s.opacity)||.22,.08,.55):1,id:Number.isFinite(s.id)?s.id:0,tool:s.tool==='marker'?'marker':'pen',color:typeof s.color==='string'?s.color:'#2d414a',width:max(Number(s.width)||4,1,40),points:(Array.isArray(s.points)?s.points:[]).filter(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])).slice(0,35000).map(p=>[p[0],p[1],max(Number(p[2])||.5,.05,1)])});
+ const safeStroke=s=>({...(s.tool!=='marker'&&penStyles.includes(s.style)?{style:s.style}:{}),opacity:s.tool==='marker'?max(Number(s.opacity)||.22,.08,.55):1,id:Number.isFinite(s.id)?s.id:0,tool:s.tool==='marker'?'marker':'pen',color:typeof s.color==='string'?s.color:'#2d414a',width:max(Number(s.width)||4,1,40),points:(Array.isArray(s.points)?s.points:[]).filter(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])).slice(0,35000).map(p=>[p[0],p[1],max(Number(p[2])||.5,.05,1)])});
  const notes=raw.notes.filter(n=>n&&Number.isFinite(n.x)&&Number.isFinite(n.y)).map(n=>({id:Number(n.id)||0,x:n.x,y:n.y,w:max(Number(n.w)||320,120,1600),h:max(Number(n.h)||280,110,1600),color:PALETTE[n.color]?n.color:(/^#[0-9a-f]{6}$/i.test(n.color)?n.color:'lemon'),kind:n.kind==='paper'?'paper':'sticky',attachment:n.attachment==='clip'?'clip':'pin',paperStyle:paperStyles.includes(n.paperStyle)?n.paperStyle:undefined,title:String(n.title??'Новая заметка').slice(0,64),text:String(n.text||'').slice(0,20000),strokes:(Array.isArray(n.strokes)?n.strokes:[]).slice(0,12000).map(safeStroke)}));
  const strokes=raw.strokes.slice(0,25000).map(safeStroke);let nextId=Math.max(1,Number(raw.nextId)||1);for(const n of notes){nextId=Math.max(nextId,n.id+1);for(const st of n.strokes)nextId=Math.max(nextId,st.id+1)}for(const st of strokes)nextId=Math.max(nextId,st.id+1);
  const v=raw.view||{};return{version:7,notes,strokes,nextId,background:/^#[0-9a-f]{6}$/i.test(raw.background)?raw.background:'#f8fafb',gridStyle:['dots','lines','squares','none'].includes(raw.gridStyle)?raw.gridStyle:'dots',surface:['plain','cork','wood','kraft','darkwood'].includes(raw.surface)?raw.surface:'plain',view:{x:Number.isFinite(v.x)?v.x:0,y:Number.isFinite(v.y)?v.y:0,zoom:max(Number(v.zoom)||1,MIN_ZOOM,MAX_ZOOM)}};
@@ -215,6 +238,29 @@ function notePaletteFor(color){if(PALETTE[color])return PALETTE[color];if(!/^#[0
 // Cache completed Path2D strokes: redrawing the entire board for each Pencil
 // sample must not rebuild every old stroke's smoothed geometry over and over.
 const strokePathCache=typeof Path2D==='function'?new WeakMap():null;
+// An angled elliptical nib produces wide cross-strokes and thin parallel strokes.
+const fountainNib=typeof DOMMatrix==='function'&&typeof Path2D==='function'&&Path2D.prototype.addPath
+ ?new DOMMatrix().rotate(-35).scale(1,.32):null;
+const inverseNib=fountainNib?.inverse();
+const graphiteTiles=new Map();
+function graphitePattern(c,color){
+ if(!graphiteTiles.has(color)){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=32;
+  const grain=tile.getContext('2d');
+  if(!grain)return color;
+  grain.fillStyle=color;
+  let seed=127;
+  for(let y=0;y<32;y++)for(let x=0;x<32;x++){
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+   grain.globalAlpha=.08+.82*((seed>>>24)/255);
+   grain.fillRect(x,y,1,1);
+  }
+  if(graphiteTiles.size>=16)graphiteTiles.delete(graphiteTiles.keys().next().value);
+  graphiteTiles.set(color,tile);
+ }
+ return c.createPattern(graphiteTiles.get(color),'repeat')||color;
+}
 function drawStroke(c,s){
  const src=s.points;if(!src?.length)return;
  const active=gesture?.type==='draw'&&gesture.stroke===s;
@@ -246,10 +292,18 @@ function drawStroke(c,s){
     const last=pts[pts.length-1];target.quadraticCurveTo(last[0],last[1],last[0],last[1]);
    }
   }
-  shape={path,width,alpha,point:dot};
+  const nib=s.style==='fountain'&&path?fountainNib:null;
+  let inkPath=path;
+  if(nib){
+   inkPath=new Path2D();
+   inkPath.addPath(path,inverseNib);
+  }
+  shape={path:inkPath,width,alpha,point:dot,nib};
   if(!active&&strokePathCache)strokePathCache.set(s,shape);
  }
- c.save();c.globalAlpha=shape.alpha;c.lineWidth=shape.width;c.lineCap='round';c.lineJoin='round';c.strokeStyle=s.color;c.fillStyle=s.color;
+ c.save();c.globalAlpha=shape.alpha;c.lineWidth=shape.width;c.lineCap='round';c.lineJoin='round';const color=s.style==='graphite'?graphitePattern(c,s.color):s.color;
+ c.strokeStyle=color;c.fillStyle=color;
+ if(shape.nib){const {a,b,c:skew,d}=shape.nib;c.transform(a,b,skew,d,0,0)}
  if(!shape.path){
   // Fallback for older browsers without Path2D (still preserves pen support).
   c.beginPath();
@@ -434,7 +488,33 @@ function syncNotePanel(){const n=getNote(selectedId);$('notePanel').hidden=!n;co
  for(const button of stylePanel.querySelectorAll('[data-paper-style]'))button.setAttribute('aria-pressed',String(n.paperStyle===button.dataset.paperStyle));
  for(const name of ['noteColorLabel','noteColors','noteHSB']){const el=$(name);if(el)el.style.display=n.paperStyle?'none':''}
  $('notePanelHeading').textContent=n.kind==='paper'?'▤ Твоя бумажка':'✦ Твой стикер';if(attachmentPanel)for(const button of attachmentPanel.querySelectorAll('[data-attach]'))button.setAttribute('aria-pressed',String((n.attachment||'pin')===button.dataset.attach));$('noteTitle').value=n.title;for(const b of document.querySelectorAll('.note-swatch'))b.setAttribute('aria-pressed',String(b.dataset.noteColor===n.color))}
-function setTool(t){tool=t;for(const b of document.querySelectorAll('.tool'))b.setAttribute('aria-pressed',String(b.dataset.tool===t));$('inkbar').style.display=t==='pen'||t==='marker'||t==='eraser'?'flex':'none';$('inkLabel').textContent=t==='eraser'?'ЛАСТИК':'ЧЕРНИЛА';$('size').max=t==='eraser'?'40':'16';$('size').min=t==='eraser'?'8':'2';if(t==='eraser'&&brushSize<8)brushSize=18;$('size').value=brushSize;$('sizeValue').textContent=brushSize+' px';$('inkSwatches').style.opacity=t==='eraser'?'.35':'1';$('inkSwatches').style.pointerEvents=t==='eraser'?'none':'auto';window.DrawNotesAPI?.onToolChange?.(t);requestDraw()}
+function syncBrushControls(){
+ const eraser=tool==='eraser';
+ const size=$('size');
+ size.min=eraser?'8':'2';
+ size.max=eraser?'40':'16';
+ size.value=brushWidths[brushKey()];
+ $('sizeValue').textContent=size.value+' px';
+ $('penStyle').value=penStyle;
+}
+function setTool(t){
+ tool=t;
+ for(const b of document.querySelectorAll('.tool'))b.setAttribute('aria-pressed',String(b.dataset.tool===t));
+ const inkTool=t==='pen'||t==='marker'||t==='eraser';
+ $('inkbar').style.display=inkTool?'flex':'none';
+ $('inkLabel').textContent=t==='eraser'?'ЛАСТИК':'ЧЕРНИЛА';
+ $('penStyle').hidden=t!=='pen';
+ if(inkTool){
+  lastInkTool=t;
+  syncBrushControls();
+  saveBrushSettings();
+ }
+ $('inkSwatches').style.opacity=t==='eraser'?'.35':'1';
+ $('inkSwatches').style.pointerEvents=t==='eraser'?'none':'auto';
+ window.DrawNotesAPI?.onToolChange?.(t);
+ requestDraw();
+}
+
 function addNote(kind='sticky'){
  const paper=kind==='paper';
  const before=snap();
@@ -469,7 +549,7 @@ function startInk(evt,pid,t){const w=W(evt.clientX,evt.clientY),hitNote=hit(w);c
  if(t==='pen'){pointerTouches.clear();pinch=null}
  if(tool==='eraser'){const before=snap();gesture={type:'erase',pointerType:t,id:pid,noteId:note?.id||null,before,changed:false};eraseAt(evt);return}
  const target=note?note.strokes:model.strokes;
- const before=snap();const s={id:id(),tool:tool==='marker'?'marker':'pen',color:ink,width:brushSize,opacity:tool==='marker'?.22:1,points:[]};target.push(s);gesture={type:'draw',pointerType:t,id:pid,noteId:note?.id||null,stroke:s,before,
+ const before=snap();const s={id:id(),tool:tool==='marker'?'marker':'pen',color:ink,width:brushWidths[brushKey()],...(tool==='pen'&&penStyle!=='smooth'?{style:penStyle}:{}),opacity:tool==='marker'?.22:1,points:[]};target.push(s);gesture={type:'draw',pointerType:t,id:pid,noteId:note?.id||null,stroke:s,before,
   startedAt:evt.timeStamp,contactX:evt.clientX,contactY:evt.clientY,transform:{left:canvas.getBoundingClientRect().left,top:canvas.getBoundingClientRect().top,
    viewX:model.view.x,viewY:model.view.y,zoom:model.view.zoom,noteX:note?.x||0,noteY:note?.y||0}};addInkPoints(evt);requestDraw();
 }
@@ -529,7 +609,7 @@ function eraseList(strokes,x,y,r){
 }
 function eraseAt(e){
  const g=gesture;if(!g||g.type!=='erase')return;
- const w=W(e.clientX,e.clientY),r=brushSize*1.15/model.view.zoom;
+ const w=W(e.clientX,e.clientY),r=brushWidths.eraser*1.15/model.view.zoom;
  let changed=false;
  const global=eraseList(model.strokes,w.x,w.y,r);
  if(global.changed){model.strokes=global.output;changed=true}
@@ -675,7 +755,17 @@ async function exportPNG(){
 // UI
 for(const b of document.querySelectorAll('[data-tool]'))b.addEventListener('click',()=>setTool(b.dataset.tool));
 for(const b of document.querySelectorAll('[data-ink]'))b.addEventListener('click',()=>{ink=b.dataset.ink;for(const s of document.querySelectorAll('[data-ink]'))s.setAttribute('aria-pressed',String(s===b))});
-$('size').addEventListener('input',e=>{brushSize=Number(e.target.value);$('sizeValue').textContent=brushSize+' px'});
+$('size').addEventListener('input',e=>{
+ brushWidths[brushKey()]=Number(e.target.value);
+ $('sizeValue').textContent=e.target.value+' px';
+ saveBrushSettings();
+});
+$('penStyle').addEventListener('change',e=>{
+ if(!penStyles.includes(e.target.value))return;
+ penStyle=e.target.value;
+ syncBrushControls();
+ saveBrushSettings();
+});
 for(const button of document.querySelectorAll('[data-paper-style]'))button.addEventListener('click',()=>{
  const note=getNote(selectedId);
  if(!note?.paperStyle)return;
@@ -714,7 +804,7 @@ canvas.addEventListener('wheel',e=>{if(e.cancelable)e.preventDefault();if(e.ctrl
 window.addEventListener('resize',resizeCanvas);window.addEventListener('pagehide',()=>{if(started){clearTimeout(savingTimer);if(db)writeDB(clone(model));else writeLocal(clone(model))}});
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&started)saveNow()});
 window.DrawNotesAPI={get model(){return model},get selectedId(){return selectedId},get ink(){return ink},get tool(){return tool},setInk:c=>{ink=c},setTool,requestDraw,notify,snap,commit,getNote,selectNote,syncNotePanel,id,W,cancelGesture:()=>{stylusContact=null;gesture=null;pinch=null;pointerTouches.clear()},onToolChange:null};
- setTool('pen');boot();
+ setTool(lastInkTool);boot();
 })();
 </script>
 
@@ -915,7 +1005,7 @@ document.addEventListener('keydown',e=>{
 });
 for(const id of ['undo','redo','clearAll'])$(id).addEventListener('click',()=>setSelection(null));
 window.DrawNotesV5={beginLasso,moveLasso,endLasso,isLassoPointer,paintOverlay};
-app.setTool('pen');refreshBar();
+app.onToolChange(app.tool);
 })();
 
 </script>
