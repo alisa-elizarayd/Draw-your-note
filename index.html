@@ -261,6 +261,49 @@ function drawStroke(c,s){
  }else if(shape.point)c.fill(shape.path);else c.stroke(shape.path);
  c.restore();
 }
+// Keep completed ink in two bounded bitmaps: the board and the selected note.
+// The live stroke stays separate so its smoothing and marker opacity can change.
+const boardInk = {};
+const noteInk = {};
+function drawInkLayer(c, strokes, cache, width, height, scale, x=0, y=0){
+ if(!strokes.length)return;
+ const active=gesture?.type==='draw'&&gesture.stroke===strokes[strokes.length-1];
+ const completed=strokes.length-Number(active);
+ if(!completed||width>4096||height>4096||width*height>12_000_000){
+  for(const stroke of strokes)drawStroke(c,stroke);
+  return;
+ }
+ if(!cache.canvas){
+  cache.canvas=document.createElement('canvas');
+  cache.context=cache.canvas.getContext('2d');
+ }
+ const bitmap=cache.canvas,layer=cache.context;
+ if(!layer){
+  for(const stroke of strokes)drawStroke(c,stroke);
+  return;
+ }
+ if(cache.strokes!==strokes||cache.count>completed||cache.scale!==scale||
+    cache.x!==x||cache.y!==y||bitmap.width!==width||bitmap.height!==height){
+  if(bitmap.width!==width)bitmap.width=width;
+  if(bitmap.height!==height)bitmap.height=height;
+  layer.setTransform(1,0,0,1,0,0);
+  layer.clearRect(0,0,width,height);
+  layer.setTransform(scale,0,0,scale,x,y);
+  Object.assign(cache,{strokes,count:0,scale,x,y});
+ }
+ for(let i=cache.count;i<completed;i++)drawStroke(layer,strokes[i]);
+ cache.count=completed;
+ c.drawImage(bitmap,-x/scale,-y/scale,width/scale,height/scale);
+ if(active)drawStroke(c,strokes[completed]);
+}
+function drawNoteInk(c,n){
+ if(c!==ctx||n.id!==selectedId){
+  for(const stroke of n.strokes)drawStroke(c,stroke);
+  return;
+ }
+ const scale=viewport.dpr*model.view.zoom;
+ drawInkLayer(c,n.strokes,noteInk,Math.ceil(n.w*scale),Math.ceil(n.h*scale),scale);
+}
 function linesForText(c,text,maxWidth){const lines=[];String(text).split('\n').forEach(par=>{if(par===''){lines.push('');return}let line='';for(const word of par.split(/\s+/)){const maybe=line?line+' '+word:word;if(c.measureText(maybe).width<=maxWidth||!line){line=maybe}else{lines.push(line);line=word}if(c.measureText(line).width>maxWidth){let part='';for(const ch of line){if(c.measureText(part+ch).width>maxWidth&&part){lines.push(part);part=ch}else part+=ch}line=part}}lines.push(line)});return lines}
 
 // Dedicated illustration for a sheet of paper — no change to the original sticky renderer.
@@ -292,7 +335,7 @@ function drawPaperNote(c,n,selected){
  c.fillText(title,x+26,y+head/2+2);
  if(!n.paperStyle){c.beginPath();c.moveTo(x+17,y+head);c.lineTo(x+w-17,y+head);c.strokeStyle='rgba(112,97,77,.18)';c.stroke()}
  if(n.text){c.save();c.beginPath();c.rect(x+9,y+head+3,w-18,h-head-11);c.clip();c.fillStyle='#5e554d';c.font='15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';c.textBaseline='top';let py=y+head+15;for(const line of linesForText(c,n.text,w-35)){c.fillText(line,x+18,py);py+=23;if(py>y+h+23)break}c.restore()}
- c.save();roundPath(c,x,y,w,h,4);c.clip();c.translate(x,y);for(const stroke of n.strokes)drawStroke(c,stroke);c.restore();
+ c.save();roundPath(c,x,y,w,h,4);c.clip();c.translate(x,y);drawNoteInk(c,n);c.restore();
  // Pin / metal clip are deliberately drawn last, visually attached to the sheet.
  if(!hasPhoto){
   if((n.attachment||'pin')==='clip'){
@@ -374,12 +417,12 @@ function drawNote(c,n,selected){if(n.kind==='paper'){drawPaperNote(c,n,selected)
  // to its text/body box), so handwriting may even annotate its heading.
  c.restore();
  c.save();roundPath(c,n.x,n.y,n.w,n.h,14);c.clip();
- c.translate(n.x,n.y);for(const s of n.strokes)drawStroke(c,s);c.restore();
+ c.translate(n.x,n.y);drawNoteInk(c,n);c.restore();
  if(selected){c.strokeStyle='#65a99f';c.lineWidth=2.3/model.view.zoom;c.setLineDash([7/model.view.zoom,5/model.view.zoom]);roundPath(c,n.x-4/model.view.zoom,n.y-4/model.view.zoom,n.w+8/model.view.zoom,n.h+8/model.view.zoom,16);c.stroke();c.setLineDash([]);
   c.fillStyle='#fff';c.strokeStyle='#47978a';c.lineWidth=1.7/model.view.zoom;const r=9/model.view.zoom;c.beginPath();c.arc(n.x+n.w,n.y+n.h,r,0,Math.PI*2);c.fill();c.stroke();c.strokeStyle='#589c93';c.beginPath();c.moveTo(n.x+n.w-r*.3,n.y+n.h+r*.3);c.lineTo(n.x+n.w+r*.3,n.y+n.h-r*.3);c.stroke()
  }
  c.restore()}
-function paint(c,w,h,v,withGrid=true,includeSelection=true,density=1){c.setTransform(density,0,0,density,0,0);c.fillStyle=model.background||'#f8fafb';c.fillRect(0,0,w,h);c.save();c.translate(v.x,v.y);c.scale(v.zoom,v.zoom);if((model.surface||'plain')!=='plain')drawSurfaceV7(c,w,h,v);if(withGrid)drawGrid(c,w,h,v);for(const n of model.notes){if(n.x+n.w< -v.x/v.zoom||n.y+n.h< -v.y/v.zoom||n.x>(w-v.x)/v.zoom||n.y-n.h*(paperOverhang[n.paperStyle]||0)>(h-v.y)/v.zoom)continue;drawNote(c,n,includeSelection&&selectedId===n.id)}for(const s of model.strokes)drawStroke(c,s);if(includeSelection&&window.DrawNotesV5)window.DrawNotesV5.paintOverlay(c,v);c.restore()}
+function paint(c,w,h,v,withGrid=true,includeSelection=true,density=1){c.setTransform(density,0,0,density,0,0);c.fillStyle=model.background||'#f8fafb';c.fillRect(0,0,w,h);c.save();c.translate(v.x,v.y);c.scale(v.zoom,v.zoom);if((model.surface||'plain')!=='plain')drawSurfaceV7(c,w,h,v);if(withGrid)drawGrid(c,w,h,v);for(const n of model.notes){if(n.x+n.w< -v.x/v.zoom||n.y+n.h< -v.y/v.zoom||n.x>(w-v.x)/v.zoom||n.y-n.h*(paperOverhang[n.paperStyle]||0)>(h-v.y)/v.zoom)continue;drawNote(c,n,includeSelection&&selectedId===n.id)}if(c===ctx)drawInkLayer(c,model.strokes,boardInk,canvas.width,canvas.height,density*v.zoom,density*v.x,density*v.y);else for(const s of model.strokes)drawStroke(c,s);if(includeSelection&&window.DrawNotesV5)window.DrawNotesV5.paintOverlay(c,v);c.restore()}
 function draw(){if(!ctx)return;paint(ctx,viewport.w,viewport.h,model.view,true,true,viewport.dpr);$('zoomValue').textContent=(model.view.zoom*100<1?(model.view.zoom*100).toFixed(1):Math.round(model.view.zoom*100))+'%';canvas.style.cursor=tool==='hand'||spaceHeld?'grab':tool==='select'?'default':tool==='eraser'?'cell':'crosshair'}
 function hit(w){for(let i=model.notes.length-1;i>=0;i--){const n=model.notes[i];if(w.x>=n.x&&w.x<=n.x+n.w&&w.y>=n.y&&w.y<=n.y+n.h){const r=30/model.view.zoom;if(selectedId===n.id&&Math.hypot(w.x-(n.x+n.w),w.y-(n.y+n.h))<=r)return{note:n,part:'resize'};return{note:n,part:w.y<=n.y+HEAD?'header':'body'}}}return null}
 function selectNote(n){selectedId=n?n.id:null;syncNotePanel();requestDraw()}
@@ -421,12 +464,12 @@ function pointFor(e,target){
  return[x-(t?.noteX||0),y-(t?.noteY||0),max(Number(e.pressure)||.5,.08,1)]
 }
 function startInk(evt,pid,t){const w=W(evt.clientX,evt.clientY),hitNote=hit(w);const note=hitNote?.note||null;
- if(note)selectNote(note);
+ if(note&&note.id!==selectedId)selectNote(note);
  if(t==='pen'){pointerTouches.clear();pinch=null}
  if(tool==='eraser'){const before=snap();gesture={type:'erase',pointerType:t,id:pid,noteId:note?.id||null,before,changed:false};eraseAt(evt);return}
  const target=note?note.strokes:model.strokes;
  const before=snap();const s={id:id(),tool:tool==='marker'?'marker':'pen',color:ink,width:brushSize,opacity:tool==='marker'?.22:1,points:[]};target.push(s);gesture={type:'draw',pointerType:t,id:pid,noteId:note?.id||null,stroke:s,before,
-  transform:{left:canvas.getBoundingClientRect().left,top:canvas.getBoundingClientRect().top,
+  startedAt:evt.timeStamp,transform:{left:canvas.getBoundingClientRect().left,top:canvas.getBoundingClientRect().top,
    viewX:model.view.x,viewY:model.view.y,zoom:model.view.zoom,noteX:note?.x||0,noteY:note?.y||0}};addInkPoints(evt);requestDraw();
 }
 function addInkPoints(e,finalSample=false){
@@ -537,13 +580,14 @@ function finishGesture(){if(!gesture)return;const g=gesture;gesture=null;
  else if(g.type==='pan')scheduleSave();requestDraw();
 }
 function pointerUp(e){if(e.pointerType==='pen')lastPencilInput=performance.now();if(window.DrawNotesV5?.isLassoPointer(e.pointerId)){window.DrawNotesV5.endLasso(e);try{canvas.releasePointerCapture(e.pointerId)}catch(_){}return}
- if(e.pointerType==='touch'){pointerTouches.delete(e.pointerId);if(pinch){if(pointerTouches.size<2){pinch=null;gesture=null;scheduleSave()}return}}
+ if(e.pointerType==='touch'){pointerTouches.delete(e.pointerId);if(pinch){if(pointerTouches.size<2){pinch=null;if(gesture?.pointerType!=='pen')gesture=null;scheduleSave()}return}}
  if(gesture?.id===e.pointerId){
+  if(e.timeStamp<gesture.startedAt)return;
   if(e.type!=='pointercancel'&&gesture.type==='draw')addInkPoints(e,true); // retain microscopic tip
   if(e.type!=='pointercancel'&&gesture.type==='erase')eraseAt(e);
   finishGesture();
  }
- try{if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId)}catch(_e){}
+ // Pointer Events automatically release capture after up/cancel.
 }
 canvas.addEventListener('pointerdown',pointerDown,{passive:false});canvas.addEventListener('pointermove',pointerMove,{passive:false});canvas.addEventListener('pointerup',pointerUp,{passive:false});canvas.addEventListener('pointercancel',pointerUp,{passive:false});
 // Without pointer capture, Pencil movement/release can target another element.
@@ -564,7 +608,7 @@ if(!window.PointerEvent){
 }else{
  // Некоторые версии WebKit называют стилус touch в PointerEvent, но stylus в TouchEvent.
  // Повышаем такой указатель до рисующего, не разрешая рисовать обычным пальцем.
- canvas.addEventListener('touchstart',e=>{for(const t of e.changedTouches){if(t.touchType!=='stylus')continue;const entry=[...pointerTouches.entries()].find(([,p])=>Math.hypot(p.x-t.clientX,p.y-t.clientY)<35);if(!entry)continue;const pid=entry[0];pointerTouches.delete(pid);if(pinch){pinch=null}if(gesture?.id===pid)gesture=null;const fake={pointerId:pid,pointerType:'pen',clientX:t.clientX,clientY:t.clientY,pressure:t.force||.5};if(tool==='lasso')window.DrawNotesV5?.beginLasso(fake,pid);else if(tool!=='select'&&tool!=='hand')startInk(fake,pid,'pen');else if(tool==='select'){const h=hit(W(t.clientX,t.clientY));if(h)startMoveNote(h.note,fake,pid)}$('inputHint').textContent=' · Pencil распознан ✎'}},{passive:true});
+ canvas.addEventListener('touchstart',e=>{for(const t of e.changedTouches){if(t.touchType!=='stylus')continue;const entry=[...pointerTouches.entries()].find(([,p])=>Math.hypot(p.x-t.clientX,p.y-t.clientY)<35);if(!entry)continue;const pid=entry[0];pointerTouches.delete(pid);if(pinch){pinch=null}if(gesture?.id===pid)gesture=null;const fake={pointerId:pid,pointerType:'pen',clientX:t.clientX,clientY:t.clientY,pressure:t.force||.5,timeStamp:e.timeStamp};if(tool==='lasso')window.DrawNotesV5?.beginLasso(fake,pid);else if(tool!=='select'&&tool!=='hand')startInk(fake,pid,'pen');else if(tool==='select'){const h=hit(W(t.clientX,t.clientY));if(h)startMoveNote(h.note,fake,pid)}$('inputHint').textContent=' · Pencil распознан ✎'}},{passive:true});
 }
 // Указатель не влияет на страницу: отключаем выделение/контекстное меню только на холсте.
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
