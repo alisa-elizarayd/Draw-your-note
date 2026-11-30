@@ -41,7 +41,11 @@ function refreshTextures(){
   b.setAttribute('aria-pressed',String(chosen));
   b.style.outline=chosen?'2px solid #247a70':'none';
   b.style.background=b.dataset.surface==='cork'?'#d1a77b':b.dataset.surface==='wood'?'#e7c39e':b.dataset.surface==='kraft'?'#ead6b2':b.dataset.surface==='darkwood'?'#604638':'#f4f7f4';
-  b.style.color=b.dataset.surface==='darkwood'?'white':'#344e4d';
+  if(b.dataset.surface!=='plain'){
+   b.style.backgroundImage='linear-gradient(#0005,#0005),url("./assets/surface-'+b.dataset.surface+'.webp")';
+   b.style.backgroundSize='cover';
+  }
+  b.style.color=b.dataset.surface==='plain'?'#344e4d':'white';
  }
 }
 refreshTextures();
