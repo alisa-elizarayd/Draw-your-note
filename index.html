@@ -344,10 +344,11 @@ function drawStroke(c,s){
  }else if(shape.point||shape.filled)c.fill(shape.path);else c.stroke(shape.path);
  c.restore();
 }
-// Keep completed ink in two bounded bitmaps: the board and the selected note.
+// Keep completed ink in two bounded bitmaps: the board and the most recently inked note.
 // The live stroke stays separate so its smoothing and marker opacity can change.
 const boardInk = {};
 const noteInk = {};
+let inkNoteId=null;
 function drawInkLayer(c, strokes, cache, width, height, scale, x=0, y=0){
  if(!strokes.length)return;
  const active=gesture?.type==='draw'&&gesture.stroke===strokes[strokes.length-1];
@@ -380,7 +381,7 @@ function drawInkLayer(c, strokes, cache, width, height, scale, x=0, y=0){
  if(active)drawStroke(c,strokes[completed]);
 }
 function drawNoteInk(c,n){
- if(c!==ctx||n.id!==selectedId){
+ if(c!==ctx||n.id!==(inkNoteId??selectedId)){
   for(const stroke of n.strokes)drawStroke(c,stroke);
   return;
  }
@@ -556,12 +557,12 @@ function addNote(kind='sticky'){
   color:paper?'#fffdf5':['lemon','mint','sky','lilac','rose'][model.notes.length%5],
   kind,attachment:'pin',text:'',strokes:[]};
  model.notes.push(n);
- selectNote(n);
+ selectNote(paper?null:n);
  commit(before);
  notify(paper?'Бумажка прикреплена — пиши Pencil ✎':'Стикер готов — пиши Apple Pencil ✎');
 }
 function bringToFront(n){const ix=model.notes.indexOf(n);if(ix!==-1){model.notes.splice(ix,1);model.notes.push(n)}}
-function startMoveNote(n,evt,id){selectNote(n);const before=snap();bringToFront(n);const w=W(evt.clientX,evt.clientY);gesture={type:'move',id,noteId:n.id,start:w,x:n.x,y:n.y,before,changed:false}}
+function startMoveNote(n,evt,id,select=true){if(select)selectNote(n);const before=snap();bringToFront(n);const w=W(evt.clientX,evt.clientY);gesture={type:'move',id,noteId:n.id,start:w,x:n.x,y:n.y,before,changed:false}}
 function startResizeNote(n,evt,id){selectNote(n);const before=snap();gesture={type:'resize',id,noteId:n.id,start:W(evt.clientX,evt.clientY),w:n.w,h:n.h,before,changed:false}}
 function startPan(evt,id){gesture={type:'pan',id,x:evt.clientX,y:evt.clientY,viewX:model.view.x,viewY:model.view.y}}
 function pointFor(e,target){
@@ -573,9 +574,10 @@ function pointFor(e,target){
  return[x-(t?.noteX||0),y-(t?.noteY||0),max(Number(e.pressure)||.5,.08,1)]
 }
 function startInk(evt,pid,t){const w=W(evt.clientX,evt.clientY),hitNote=hit(w);const note=hitNote?.note||null;
- if(note&&note.id!==selectedId)selectNote(note);
+ if(t==='pen'&&selectedId!==null)selectNote(null);
  if(t==='pen'){pointerTouches.clear();pinch=null}
  if(tool==='eraser'){const before=snap();gesture={type:'erase',pointerType:t,id:pid,noteId:note?.id||null,before,changed:false};eraseAt(evt);return}
+ if(note)inkNoteId=note.id;
  const target=note?note.strokes:model.strokes;
  const before=snap();const s={id:id(),tool:tool==='marker'?'marker':'pen',color:ink,width:brushWidths[brushKey()],...(tool==='pen'&&penStyle!=='smooth'?{style:penStyle}:{}),opacity:tool==='marker'?.22:1,points:[]};target.push(s);gesture={type:'draw',pointerType:t,id:pid,noteId:note?.id||null,stroke:s,before,
   startedAt:evt.timeStamp,contactX:evt.clientX,contactY:evt.clientY,transform:{left:canvas.getBoundingClientRect().left,top:canvas.getBoundingClientRect().top,
@@ -663,7 +665,13 @@ function pointerDown(e){if(stylusContact&&e.pointerType==='pen')return;if(e.poin
  if(pt==='pen'&&gesture?.pointerType==='pen'&&(gesture.type==='draw'||gesture.type==='erase'))finishGesture();
  if(isTouch){pointerTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointerTouches.size>=2){beginPinch();return}}
  const w=W(e.clientX,e.clientY),h=hit(w);
- if(isTouch){if(h?.part==='resize')startResizeNote(h.note,e,e.pointerId);else if(h?.part==='header')startMoveNote(h.note,e,e.pointerId);else{if(h?.note)selectNote(h.note);startPan(e,e.pointerId)}return}
+ if(isTouch){
+  // Wait for release before selecting so a drag, pinch or Pencil fallback
+  // reported as touch cannot open the panel as soon as it lands.
+  if(h)gesture={type:'noteTap',id:e.pointerId,noteId:h.note.id,part:h.part,x:e.clientX,y:e.clientY,startedAt:e.timeStamp};
+  else startPan(e,e.pointerId);
+  return;
+ }
  if(spaceHeld||tool==='hand'){startPan(e,e.pointerId);return}
   if(tool==='lasso'){window.DrawNotesV5?.beginLasso(e,e.pointerId);return}
  if(tool==='select'){if(h){if(h.part==='resize')startResizeNote(h.note,e,e.pointerId);else startMoveNote(h.note,e,e.pointerId)}else{selectNote(null);startPan(e,e.pointerId)}return}
@@ -677,7 +685,18 @@ function beginPinch(){if(pointerTouches.size<2)return;const p=[...pointerTouches
 function updatePinch(){if(!pinch||pointerTouches.size<2)return;const p=[...pointerTouches.values()].slice(0,2);const midX=(p[0].x+p[1].x)/2,midY=(p[0].y+p[1].y)/2;const dist=Math.max(4,Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y));const z=max(pinch.zoom*dist/pinch.dist,MIN_ZOOM,MAX_ZOOM);model.view.zoom=z;model.view.x=midX-pinch.world.x*z;model.view.y=midY-pinch.world.y*z;requestDraw()}
 function pointerMove(e){if(e.pointerType==='pen')lastPencilInput=performance.now();if(!started)return;const pt=e.pointerType||'mouse';if(pt==='touch'&&pointerTouches.has(e.pointerId)){pointerTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pinch){if(e.cancelable)e.preventDefault();updatePinch();return}}
  if(window.DrawNotesV5?.isLassoPointer(e.pointerId)){if(e.cancelable)e.preventDefault();window.DrawNotesV5.moveLasso(e);return}
-  if(!gesture||gesture.id!==e.pointerId)return;if(e.cancelable)e.preventDefault();const g=gesture;
+ if(!gesture||gesture.id!==e.pointerId)return;
+ if(e.cancelable)e.preventDefault();
+ if(gesture.type==='noteTap'){
+  const tap=gesture;
+  if(Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<7)return;
+  const note=getNote(tap.noteId);
+  const origin={clientX:tap.x,clientY:tap.y};
+  if(note&&tap.part==='header')startMoveNote(note,origin,e.pointerId,false);
+  else if(note&&tap.part==='resize')startResizeNote(note,origin,e.pointerId);
+  else startPan(origin,e.pointerId);
+ }
+ const g=gesture;
  if(g.type==='draw'){addInkPoints(e)}
  else if(g.type==='erase'){eraseAt(e)}
  else if(g.type==='pan'){model.view.x=g.viewX+e.clientX-g.x;model.view.y=g.viewY+e.clientY-g.y;requestDraw()}
@@ -694,6 +713,11 @@ function pointerUp(e){if(e.pointerType==='pen')lastPencilInput=performance.now()
   if(e.timeStamp<gesture.startedAt)return;
   if(e.type!=='pointercancel'&&gesture.type==='draw')addInkPoints(e,true); // retain microscopic tip
   if(e.type!=='pointercancel'&&gesture.type==='erase')eraseAt(e);
+  if(e.type==='pointerup'&&e.pointerType==='touch'&&gesture.type==='noteTap'&&
+     e.timeStamp-gesture.startedAt<=450&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<7){
+   const note=hit(W(e.clientX,e.clientY))?.note;
+   if(note?.id===gesture.noteId)selectNote(note);
+  }
   finishGesture();
  }
  // Pointer Events automatically release capture after up/cancel.
@@ -709,11 +733,11 @@ window.addEventListener('pointercancel',e=>{if(e.target!==canvas&&gesture?.point
 window.addEventListener('blur',()=>{stylusContact=null;if(gesture)finishGesture()});
 // Старый Safari: если PointerEvent отсутствует, определяем именно touchType="stylus".
 if(!window.PointerEvent){
- const ev=(t,kind)=>({pointerId:t.identifier+100000,pointerType:t.touchType==='stylus'?'pen':'touch',clientX:t.clientX,clientY:t.clientY,pressure:t.force||.5,button:0,cancelable:true,preventDefault(){}});
- canvas.addEventListener('touchstart',e=>{e.preventDefault();for(const t of e.changedTouches)pointerDown(ev(t))},{passive:false});
- canvas.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches)pointerMove(ev(t))},{passive:false});
- canvas.addEventListener('touchend',e=>{e.preventDefault();for(const t of e.changedTouches)pointerUp(ev(t))},{passive:false});
- canvas.addEventListener('touchcancel',e=>{e.preventDefault();for(const t of e.changedTouches)pointerUp(ev(t))},{passive:false});
+ const ev=(t,type,e)=>({type,timeStamp:e.timeStamp,pointerId:t.identifier+100000,pointerType:t.touchType==='stylus'?'pen':'touch',clientX:t.clientX,clientY:t.clientY,pressure:t.force||.5,button:0,cancelable:true,preventDefault(){}});
+ canvas.addEventListener('touchstart',e=>{e.preventDefault();for(const t of e.changedTouches)pointerDown(ev(t,'pointerdown',e))},{passive:false});
+ canvas.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches)pointerMove(ev(t,'pointermove',e))},{passive:false});
+ canvas.addEventListener('touchend',e=>{e.preventDefault();for(const t of e.changedTouches)pointerUp(ev(t,'pointerup',e))},{passive:false});
+ canvas.addEventListener('touchcancel',e=>{e.preventDefault();for(const t of e.changedTouches)pointerUp(ev(t,'pointercancel',e))},{passive:false});
 }else{
  // A WebKit stylus touch can arrive without a matching pen pointerdown.
  // Track the confirmed stylus contact through its own touchend, even if the
