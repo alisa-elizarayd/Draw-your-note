@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate:
@@ -17,18 +17,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Generate updated v6 install icons
-        run: |
-          python3 -m pip install --quiet pillow
-          python3 generate_icons_v6.py
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add icon-192.png icon-512.png icon-512-maskable.png apple-touch-icon.png
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish updated v6 iPad and PWA icons"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
       - name: Check deployable HTML, service worker, manifest and icons
         run: |
           python3 - <<'PY'
@@ -41,12 +29,13 @@ jobs:
           manifest = json.loads((r / 'manifest.webmanifest').read_text())
           assert manifest['display'] == 'standalone'
           assert manifest['start_url'] == './'
-          for icon in ('icon-192.png','icon-512.png','icon-512-maskable.png','apple-touch-icon.png'):
+          for icon in ('icon-192.png','icon-512.png','icon-512-maskable.png','apple-touch-icon.png','favicon.png'):
               data = (r / icon).read_bytes()
               assert data[:8] == bytes.fromhex('89504e470d0a1a0a'), icon
               width, height = struct.unpack('>II', data[16:24])
               if icon == 'icon-192.png': assert (width,height)==(192,192)
               elif icon == 'apple-touch-icon.png': assert (width,height)==(180,180)
+              elif icon == 'favicon.png': assert (width,height)==(48,48)
               else: assert (width,height)==(512,512)
           for n, script in enumerate(re.findall(r'<script[^>]*>(.*?)</script>',html,re.S)):
               with tempfile.NamedTemporaryFile(mode='w',suffix='.js') as temp:

@@ -1,6 +1,6 @@
 /* Draw your notes — offline-first app shell. Bump CACHE_VERSION for new releases. */
-const CACHE_VERSION = 'draw-your-notes-v13-paper-tap-20261201';
-const APP_SHELL = ['./','./index.html','./v6.js','./manifest.webmanifest','./favicon.svg','./icon-192.png','./icon-512.png','./icon-512-maskable.png','./apple-touch-icon.png',
+const CACHE_VERSION = 'draw-your-notes-v14-palette-icon-20261213';
+const APP_SHELL = ['./','./index.html','./v6.js','./manifest.webmanifest','./favicon.png?v=14','./icon-192.png','./icon-512.png','./icon-512-maskable.png','./apple-touch-icon.png?v=14',
   './assets/paper-binder.webp', './assets/paper-brass.webp', './assets/paper-paperclip.webp', './assets/paper-pin.webp', './assets/surface-cork.webp', './assets/surface-darkwood.webp', './assets/surface-kraft.webp', './assets/surface-wood.webp'];
 const BASE = new URL('./', self.location.href);
 self.addEventListener('install', event => {
