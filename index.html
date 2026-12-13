@@ -242,14 +242,40 @@ const strokePathCache=typeof Path2D==='function'?new WeakMap():null;
 const fountainNib=typeof DOMMatrix==='function'&&typeof Path2D==='function'&&Path2D.prototype.addPath
  ?new DOMMatrix().rotate(-35).scale(1,.32):null;
 const inverseNib=fountainNib?.inverse();
+// Isotropic micro-grain in board units. Reuse the same pigment across redraws.
+const graphiteGrain=new Map();
+function graphitePigment(c,color){
+ if(!graphiteGrain.has(color)){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=192;
+  const grain=tile.getContext('2d');
+  if(!grain)return color;
+  grain.fillStyle=color;
+  let seed=3819;
+  for(let y=0;y<192;y++){
+   for(let x=0;x<192;x++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const value=(seed>>>24)/255;
+    grain.globalAlpha=value<.18 ? .16 : value<.40 ? .48 : .73+.27*value;
+    grain.fillRect(x,y,1,1);
+   }
+  }
+  if(graphiteGrain.size>=16)graphiteGrain.delete(graphiteGrain.keys().next().value);
+  graphiteGrain.set(color,tile);
+ }
+ const pigment=c.createPattern(graphiteGrain.get(color),'repeat');
+ if(typeof DOMMatrix!=='function'||!pigment?.setTransform)return color;
+ pigment.setTransform(new DOMMatrix().scale(.48));
+ return pigment;
+}
 // A single filled silhouette joins variable-radius samples without dark seams.
-function pressurePath(path,points,width,graphite,textured=false){
+function pressurePath(path,points,width,graphite,textured=false,core=null){
  const lengths=[0];
  for(let i=1;i<points.length;i++){
   lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
  }
  const length=lengths[lengths.length-1];
- let previousRadius=0;
+ let previousRadius=0,previousCore=0;
  for(let i=0;i<points.length;i++){
   const [x,y,pressure]=points[i];
   const before=points[Math.max(0,i-1)],after=points[Math.min(points.length-1,i+1)];
@@ -265,6 +291,11 @@ function pressurePath(path,points,width,graphite,textured=false){
   const ny=distance?(x-before[0])/distance:0;
   addPencilSegment(path,before,x,y,nx,ny,previousRadius,edgeRadius);
   previousRadius=edgeRadius;
+  if(core){
+   const coreRadius=radius*.90*Math.min(1,Math.max(0,(p-.34)/.5));
+   if(coreRadius||previousCore)addPencilSegment(core,before,x,y,nx,ny,previousCore,coreRadius);
+   previousCore=coreRadius;
+  }
  }
 }
 function addPencilSegment(path,before,x,y,nx,ny,previousRadius,radius){
@@ -301,6 +332,7 @@ function drawStroke(c,s){
   const variable=graphite||s.style==='ink';
   const alpha=isMarker?max(Number(s.opacity)||.22,.08,.55):1;
   const path=typeof Path2D==='function'?new Path2D():null;
+  const core=textured&&path&&!dot?new Path2D():null;
   const target=path||c;
   if(dot){const x=(src[0][0]+src[src.length-1][0])/2,y=(src[0][1]+src[src.length-1][1])/2;target.moveTo(x+width/2,y);target.arc(x,y,width/2,0,Math.PI*2);target.closePath()}
   else{
@@ -322,7 +354,7 @@ function drawStroke(c,s){
      }
     }
     centerline.push(pts[pts.length-1]);
-    pressurePath(path,centerline,Math.max(width,textured?s.width*1.95:graphite?s.width*1.65:s.width*.90),graphite,textured);
+    pressurePath(path,centerline,Math.max(width,textured?s.width*1.95:graphite?s.width*1.65:s.width*.90),graphite,textured,core);
    }else{
    target.moveTo(pts[0][0],pts[0][1]);
    if(pts.length===2)target.lineTo(pts[1][0],pts[1][1]);
@@ -338,10 +370,16 @@ function drawStroke(c,s){
    inkPath=new Path2D();
    inkPath.addPath(path,inverseNib);
   }
-  shape={path:inkPath,width,alpha,point:dot,filled:variable&&!!path,nib};
+  shape={path:inkPath,core,width,alpha,point:dot,filled:variable&&!!path,nib};
   if(!active&&strokePathCache)strokePathCache.set(s,shape);
  }
  c.save();c.globalAlpha=shape.alpha;c.lineWidth=shape.width;c.lineCap='round';c.lineJoin='round';c.strokeStyle=s.color;c.fillStyle=s.color;
+ if(s.style==='grainPencil'){
+  if(shape.core){c.globalAlpha=.48;c.fill(shape.core)}
+  c.globalAlpha=shape.alpha;
+  c.fillStyle=graphitePigment(c,s.color);
+  c.strokeStyle=c.fillStyle;
+ }
  if(shape.nib){const {a,b,c:skew,d}=shape.nib;c.transform(a,b,skew,d,0,0)}
  if(!shape.path){
   // Fallback for older browsers without Path2D (still preserves pen support).
